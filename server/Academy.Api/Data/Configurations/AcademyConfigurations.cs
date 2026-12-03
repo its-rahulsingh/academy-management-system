@@ -260,6 +260,48 @@ internal sealed class ExpenseProofConfiguration : IEntityTypeConfiguration<Expen
     }
 }
 
+internal sealed class TeachingDeckConfiguration : IEntityTypeConfiguration<TeachingDeck>
+{
+    public void Configure(EntityTypeBuilder<TeachingDeck> e)
+    {
+        e.ToTable("teaching_decks");
+        e.HasCreatedAt();
+        e.HasIndex(x => new { x.TenantId, x.CreatedByUserId });
+        e.Property(x => x.Title).HasMaxLength(200);
+        e.Property(x => x.Subject).HasMaxLength(80);
+        e.Property(x => x.ClassName).HasMaxLength(80);
+        e.Property(x => x.Pattern).HasMaxLength(40);
+        e.Property(x => x.Accent).HasMaxLength(9);
+        e.Property(x => x.Theme).HasMaxLength(10);
+        e.Property(x => x.ConvertedBy).HasMaxLength(10);
+        e.Property(x => x.SlidesJson).HasColumnType("jsonb");
+    }
+}
+
+internal sealed class TeachingDeckCourseConfiguration : IEntityTypeConfiguration<TeachingDeckCourse>
+{
+    public void Configure(EntityTypeBuilder<TeachingDeckCourse> e)
+    {
+        e.ToTable("teaching_deck_courses");
+        e.HasKey(x => new { x.TenantId, x.DeckId, x.CourseId });
+        // A student's portal asks "which decks are published to my course".
+        e.HasIndex(x => new { x.TenantId, x.CourseId });
+        e.HasOne<TeachingDeck>().WithMany().HasForeignKey(x => x.DeckId).OnDelete(DeleteBehavior.Cascade);
+        e.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class TeachingAiConversionConfiguration : IEntityTypeConfiguration<TeachingAiConversion>
+{
+    public void Configure(EntityTypeBuilder<TeachingAiConversion> e)
+    {
+        e.ToTable("teaching_ai_conversions");
+        e.HasCreatedAt();
+        e.HasIndex(x => new { x.TenantId, x.CreatedAtUtc });
+        e.Property(x => x.Title).HasMaxLength(200);
+    }
+}
+
 internal sealed class AcademyTestConfiguration : IEntityTypeConfiguration<AcademyTest>
 {
     public void Configure(EntityTypeBuilder<AcademyTest> e)

@@ -45,6 +45,9 @@ public sealed partial class AcademyDbContext(DbContextOptions<AcademyDbContext> 
     public DbSet<AdmissionApplication> AdmissionApplications => Set<AdmissionApplication>();
     public DbSet<Expense> Expenses => Set<Expense>();
     public DbSet<ExpenseProof> ExpenseProofs => Set<ExpenseProof>();
+    public DbSet<TeachingDeck> TeachingDecks => Set<TeachingDeck>();
+    public DbSet<TeachingDeckCourse> TeachingDeckCourses => Set<TeachingDeckCourse>();
+    public DbSet<TeachingAiConversion> TeachingAiConversions => Set<TeachingAiConversion>();
     public DbSet<AcademyTest> Tests => Set<AcademyTest>();
     public DbSet<TestResult> TestResults => Set<TestResult>();
     public DbSet<TenantCounter> TenantCounters => Set<TenantCounter>();
@@ -157,7 +160,9 @@ public sealed partial class AcademyDbContext(DbContextOptions<AcademyDbContext> 
         nameof(AppUser.SecurityStamp), nameof(AppUser.FailedLoginCount), nameof(AppUser.LockoutEndUtc),
         nameof(AppUser.LastLoginAtUtc), nameof(Subscription.UpdatedAtUtc), nameof(Tenant.CheckInSecret),
         // A file's bytes: the log keeps its name, type and size instead.
-        nameof(ExpenseProof.Data)
+        nameof(ExpenseProof.Data),
+        // A deck's notes and slides are large and change on every save; the log keeps who changed which deck and when.
+        nameof(TeachingDeck.Notes), nameof(TeachingDeck.SlidesJson)
     ];
 
     private void AddAuditEntries()

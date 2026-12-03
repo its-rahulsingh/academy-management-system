@@ -71,6 +71,8 @@ export const Permission = {
   StudentPortal: 'student.portal',
   /** Academy-wide rules: when an expense needs a bill, and the amount that raises a red flag (Super Admin). */
   SettingsManage: 'settings.manage',
+  /** Teaching Studio: turn chapter notes into classroom presentations. */
+  TeachingStudio: 'teaching.studio',
 } as const;
 
 // ---- Branding and admissions ----
@@ -718,6 +720,8 @@ export interface PlanOffer {
   maxUsers: number | null;
   maxFaculty: number | null;
   maxReceiptEmailsPerMonth: number | null;
+  /** AI notes-to-slides conversions a month in Teaching Studio. Null is unlimited. */
+  maxAiConversionsPerMonth: number | null;
   customBranding: boolean;
 }
 
@@ -730,6 +734,7 @@ export interface BillingOverview {
     maxUsers: number | null;
     maxFaculty: number | null;
     maxReceiptEmailsPerMonth: number | null;
+    maxAiConversionsPerMonth: number | null;
     customBranding: boolean;
     status: SubscriptionStatus;
     price: number;
@@ -740,7 +745,7 @@ export interface BillingOverview {
   } | null;
   invoices: Invoice[];
   plans: PlanOffer[];
-  usage: { students: number; users: number; faculty: number; receiptEmails: number };
+  usage: { students: number; users: number; faculty: number; receiptEmails: number; aiConversions: number };
   onlinePayment: { enabled: boolean; provider: string; keyId: string | null };
 }
 
@@ -766,6 +771,8 @@ export interface Plan {
   maxUsers: number | null;
   maxFaculty: number | null;
   maxReceiptEmailsPerMonth: number | null;
+  /** AI notes-to-slides conversions a month in Teaching Studio. Null is unlimited. */
+  maxAiConversionsPerMonth: number | null;
   customBranding: boolean;
   isActive: boolean;
   /** Listed on the website's price list. */
@@ -860,6 +867,8 @@ export interface PublicPlan {
   maxFaculty: number | null;
   maxUsers: number | null;
   maxReceiptEmailsPerMonth: number | null;
+  /** AI notes-to-slides conversions a month in Teaching Studio. Null is unlimited. */
+  maxAiConversionsPerMonth: number | null;
   customBranding: boolean;
   highlighted: boolean;
 }

@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { academyOnly, facultyOnly, guestOnly, ownerOnly, requires, studentOnly } from './core/api';
+import { academyOnly, facultyOnly, guestOnly, ownerOnly, requires, studentOnly, teachingOnly } from './core/api';
 import { Permission } from './core/models';
 
 /**
@@ -14,6 +14,9 @@ export const routes: Routes = [
   { path: 'locked', loadComponent: () => import('./features/public/auth-pages').then(m => m.LockedComponent) },
   // Public admission form, reached by link or QR code. Open to everyone, signed in or not.
   { path: 'apply/:code', loadComponent: () => import('./features/public/apply').then(m => m.ApplyComponent) },
+  // Teaching Studio's full-screen presentation and the teacher's phone remote, outside the app's frame.
+  { path: 'present/:id', canActivate: [teachingOnly], loadComponent: () => import('./features/teaching/teaching-present').then(m => m.TeachingPresentComponent) },
+  { path: 'remote/:id', canActivate: [teachingOnly], loadComponent: () => import('./features/teaching/teaching-remote').then(m => m.TeachingRemoteComponent) },
   {
     path: 'app',
     canActivate: [academyOnly],
@@ -31,6 +34,7 @@ export const routes: Routes = [
       { path: 'payments', canActivate: [requires(Permission.PaymentsRead)], loadComponent: () => import('./features/academy/payments').then(m => m.PaymentsComponent) },
       { path: 'payments/:id/receipt', canActivate: [requires(Permission.PaymentsRead)], loadComponent: () => import('./features/academy/receipt').then(m => m.ReceiptComponent) },
       { path: 'tests/report-cards/:id', canActivate: [requires(Permission.TestsRead)], loadComponent: () => import('./features/academy/report-card').then(m => m.ReportCardComponent) },
+      { path: 'teaching', canActivate: [requires(Permission.TeachingStudio)], loadComponent: () => import('./features/teaching/teaching-studio').then(m => m.TeachingStudioComponent) },
       { path: 'expenses', canActivate: [requires(Permission.ExpensesRead)], loadComponent: () => import('./features/academy/expenses').then(m => m.ExpensesComponent) },
       { path: 'tests', canActivate: [requires(Permission.TestsRead)], loadComponent: () => import('./features/academy/tests').then(m => m.TestsComponent) },
       { path: 'reports', canActivate: [requires(Permission.ReportsRead)], loadComponent: () => import('./features/academy/reports').then(m => m.ReportsComponent) },
@@ -52,6 +56,7 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', loadComponent: () => import('./features/teacher/teacher-dashboard').then(m => m.TeacherDashboardComponent) },
       { path: 'payments', loadComponent: () => import('./features/teacher/teacher-payments').then(m => m.TeacherPaymentsComponent) },
+      { path: 'teaching', loadComponent: () => import('./features/teaching/teaching-studio').then(m => m.TeachingStudioComponent) },
       // Opened from the admin's QR code with the phone's own camera: clocks in or out straight away.
       { path: 'scan', loadComponent: () => import('./features/teacher/teacher-scan').then(m => m.TeacherScanComponent) },
     ],
@@ -65,6 +70,8 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', loadComponent: () => import('./features/student/student-dashboard').then(m => m.StudentDashboardComponent) },
       { path: 'report-card', data: { portal: true }, loadComponent: () => import('./features/academy/report-card').then(m => m.ReportCardComponent) },
+      { path: 'notes', loadComponent: () => import('./features/student/student-notes').then(m => m.StudentNotesComponent) },
+      { path: 'notes/:id', loadComponent: () => import('./features/student/student-notes').then(m => m.StudentNoteComponent) },
     ],
   },
   {

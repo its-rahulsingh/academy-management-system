@@ -331,6 +331,53 @@ public sealed class ExpenseProof : TenantEntity
     public byte[] Data { get; set; } = [];
 }
 
+/// <summary>
+/// A teaching presentation made from a teacher's chapter notes: one question per slide, written on the board in class.
+/// The slides are kept as JSON (see <see cref="Features.TeachingSlide"/>); each slide's answer is private to the teacher
+/// and goes into the PowerPoint's presenter notes, never onto the slide itself.
+/// </summary>
+public sealed class TeachingDeck : TenantEntity
+{
+    /// <summary>The chapter name.</summary>
+    public string Title { get; set; } = "";
+    public string Subject { get; set; } = "";
+    /// <summary>Class, grade or course, e.g. "Class 11".</summary>
+    public string ClassName { get; set; } = "";
+    /// <summary>The label on every question slide, e.g. "QUESTION", "SOLVE", "CONCEPT CHECK".</summary>
+    public string Pattern { get; set; } = "QUESTION";
+    /// <summary>Accent colour as #rrggbb.</summary>
+    public string Accent { get; set; } = "#f3c86b";
+    /// <summary>"Dark" (blackboard) or "Light" (whiteboard).</summary>
+    public string Theme { get; set; } = "Dark";
+    /// <summary>The teacher's notes as text, kept so the deck can be converted again.</summary>
+    public string Notes { get; set; } = "";
+    public string SlidesJson { get; set; } = "[]";
+    /// <summary>"AI" or "Rules": which converter made the slides.</summary>
+    public string ConvertedBy { get; set; } = "";
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    /// <summary>When the deck was last published to students. Null while it is private to the teacher.</summary>
+    public DateTime? PublishedAtUtc { get; set; }
+    /// <summary>Students also see each slide's answer. Off by default: answers stay private to the teacher.</summary>
+    public bool ShareAnswers { get; set; }
+}
+
+/// <summary>A course whose students can read a published teaching deck in their portal.</summary>
+public sealed class TeachingDeckCourse : ITenantOwned
+{
+    public Guid TenantId { get; set; }
+    public Guid DeckId { get; set; }
+    public Guid CourseId { get; set; }
+}
+
+/// <summary>
+/// One AI conversion in Teaching Studio, counted against the plan's monthly allowance. Kept apart from the decks,
+/// so deleting or duplicating a deck neither gives back nor uses up a conversion.
+/// </summary>
+public sealed class TeachingAiConversion : TenantEntity
+{
+    public string Title { get; set; } = "";
+}
+
 public sealed class AcademyTest : TenantEntity
 {
     public string Title { get; set; } = "";

@@ -3,7 +3,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { Observable, catchError, throwError } from 'rxjs';
 import { AuthService } from './auth.service';
-import { Paged } from './models';
+import { Paged, Permission } from './models';
 
 type QueryValue = string | number | boolean | null | undefined;
 
@@ -107,6 +107,16 @@ export const facultyOnly: CanActivateFn = () => {
   const auth = inject(AuthService);
   if (!auth.session().authenticated) return inject(Router).parseUrl('/login');
   return auth.isFaculty() && auth.hasAccess() ? true : inject(Router).parseUrl(auth.homeUrl());
+};
+
+/**
+ * Teaching Studio's presentation and phone remote: any signed-in user with the studio, from the workspace or the
+ * faculty portal. A phone that is not signed in yet comes back here after signing in.
+ */
+export const teachingOnly: CanActivateFn = (_route, state) => {
+  const auth = inject(AuthService);
+  if (!auth.session().authenticated) return inject(Router).createUrlTree(['/login'], { queryParams: { next: state.url } });
+  return auth.hasAccess() && auth.can(Permission.TeachingStudio) ? true : inject(Router).parseUrl(auth.homeUrl());
 };
 
 /** For screens that need a subscription in good standing and, optionally, a permission. */

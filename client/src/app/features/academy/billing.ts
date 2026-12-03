@@ -100,6 +100,7 @@ declare global {
                   <li>{{ p.maxFaculty ?? 'Unlimited' }} faculty</li>
                   <li>{{ p.maxUsers ?? 'Unlimited' }} staff {{ p.maxUsers === 1 ? 'login' : 'logins' }}</li>
                   <li>{{ p.maxReceiptEmailsPerMonth === null ? 'Unlimited' : p.maxReceiptEmailsPerMonth }} emailed receipts a month</li>
+                  <li>{{ p.maxAiConversionsPerMonth === null ? 'Unlimited' : p.maxAiConversionsPerMonth === 0 ? 'No' : p.maxAiConversionsPerMonth }} AI slide conversions a month</li>
                   <li>{{ p.customBranding ? 'Your own logo' : '"Powered by Ojas" shown' }}</li>
                 </ul>
                 @if (p.code === s.planCode) {
@@ -198,6 +199,7 @@ export class BillingComponent {
       { label: 'Active faculty', used: d.usage.faculty, max: s.maxFaculty },
       { label: 'Staff logins', used: d.usage.users, max: s.maxUsers },
       { label: 'Receipts emailed this month', used: d.usage.receiptEmails, max: s.maxReceiptEmailsPerMonth },
+      { label: 'AI slide conversions this month', used: d.usage.aiConversions, max: s.maxAiConversionsPerMonth },
     ];
   }
 

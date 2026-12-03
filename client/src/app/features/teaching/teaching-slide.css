@@ -1,0 +1,25 @@
+:host { display: block; }
+.ts-slide { aspect-ratio: 16 / 9; width: 100%; background: #101b2c; color: #fff; border-radius: 12px; border-top: 5px solid var(--accent); padding: 3% 4% 2%; display: flex; flex-direction: column; gap: 2.5%; overflow: hidden; container-type: inline-size; box-sizing: border-box; }
+.ts-slide.flat { border-radius: 0; }
+.ts-slide.light { background: #fff; color: #17243a; box-shadow: 0 1px 0 #e3e6ee, 0 0 0 1px #e3e6ee; }
+.ts-slide-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.ts-brand { display: flex; align-items: center; gap: 1cqi; font-weight: 800; font-size: 2.2cqi; }
+.ts-brand img { width: 4.2cqi; height: 4.2cqi; object-fit: contain; border-radius: 4px; }
+.ts-label { font-size: 1.8cqi; font-weight: 800; letter-spacing: .1em; color: #101b2c; background: var(--accent); padding: .6cqi 1.6cqi; border-radius: 1cqi; white-space: nowrap; }
+.ts-slide-q { font-size: 3.1cqi; line-height: 1.35; white-space: pre-wrap; overflow: hidden; }
+.ts-slide-q.big { font-size: 3.6cqi; }
+.ts-slide-title { flex: 1; display: grid; place-content: center; text-align: center; font-size: 5cqi; font-weight: 800; }
+.ts-slide-title small { display: block; font-size: 2.2cqi; color: var(--accent); margin-top: 1cqi; }
+.ts-slide-options { display: grid; grid-template-columns: 1fr 1fr; gap: 1cqi; font-size: 2.3cqi; }
+.ts-slide-options span { padding: 1cqi 1.4cqi; border-radius: 1cqi; background: rgb(255 255 255 / .06); border: 1px solid rgb(255 255 255 / .16); }
+.ts-slide.light .ts-slide-options span { background: #f3f6fa; border-color: #d5dce6; }
+.ts-slide-work { flex: 1; min-height: 12%; border: 1.5px dashed rgb(255 255 255 / .25); border-radius: 1cqi; position: relative; }
+.ts-slide.light .ts-slide-work { border-color: #c9d2de; }
+.ts-slide-work span { position: absolute; top: .8cqi; left: 1.2cqi; font-size: 1.4cqi; opacity: .5; }
+.ts-slide-foot { display: flex; justify-content: space-between; font-size: 1.4cqi; opacity: .6; }
+
+.ts-cover { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 1.4cqi; padding-left: 5cqi; border-left: 1.6cqi solid var(--accent); margin: -3% 0 -2% -4%; }
+.ts-cover img { width: 9cqi; height: 9cqi; object-fit: contain; border-radius: 6px; }
+.ts-cover-academy { font-size: 2.4cqi; font-weight: 800; opacity: .7; }
+.ts-cover strong { font-size: 5.6cqi; line-height: 1.15; }
+.ts-cover-sub { font-size: 2.6cqi; font-weight: 800; color: var(--accent); }

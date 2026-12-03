@@ -85,6 +85,8 @@ public static class Permissions
     public const string StudentPortal = "student.portal";
     /// <summary>Academy-wide rules: when an expense needs a bill, and the amount that raises a red flag.</summary>
     public const string SettingsManage = "settings.manage";
+    /// <summary>Teaching Studio: turn chapter notes into classroom presentations.</summary>
+    public const string TeachingStudio = "teaching.studio";
 
     public static readonly IReadOnlyList<string> All =
     [
@@ -92,7 +94,7 @@ public static class Permissions
         PaymentsRead, PaymentsWrite, LedgerCorrect, PayoutsRead, PayoutsWrite, ExpensesRead, ExpensesWrite,
         TestsRead, TestsWrite, ReportsRead, RemindersSend, UsersManage, AuditRead, BillingManage, YearsManage,
         BrandingManage, AdmissionsManage, Workspace, FacultyPortal, ReportsActivity, AttendanceManage, StudentPortal,
-        SettingsManage
+        SettingsManage, TeachingStudio
     ];
 }
 
@@ -119,7 +121,7 @@ public static class RolePermissions
             Permissions.Workspace, Permissions.StudentsRead, Permissions.StudentsWrite, Permissions.CoursesRead, Permissions.PaymentsRead,
             Permissions.PaymentsWrite, Permissions.TestsRead, Permissions.TestsWrite, Permissions.AdmissionsManage
         }.ToFrozenSet(),
-        [Roles.Faculty] = new[] { Permissions.FacultyPortal }.ToFrozenSet(),
+        [Roles.Faculty] = new[] { Permissions.FacultyPortal, Permissions.TeachingStudio }.ToFrozenSet(),
         [Roles.Student] = new[] { Permissions.StudentPortal }.ToFrozenSet()
     }.ToFrozenDictionary();
 

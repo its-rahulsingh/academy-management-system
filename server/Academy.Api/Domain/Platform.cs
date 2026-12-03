@@ -104,6 +104,8 @@ public sealed class Plan : Entity
     public int? MaxFaculty { get; set; }
     /// <summary>Fee receipts emailed to students per calendar month. Null means unlimited.</summary>
     public int? MaxReceiptEmailsPerMonth { get; set; }
+    /// <summary>AI conversions of notes into slides in Teaching Studio per calendar month. Null means unlimited; 0 means none.</summary>
+    public int? MaxAiConversionsPerMonth { get; set; }
     /// <summary>The academy's own logo is shown and the "Powered by Ojas" credit is hidden.</summary>
     public bool CustomBranding { get; set; } = true;
     public bool IsActive { get; set; } = true;

@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Academy.Api.Data;
 using Academy.Api.Domain;
 using Academy.Api.Infrastructure.Auth;
@@ -35,7 +35,7 @@ public static class BillingEndpoints
             .Select(s => new
             {
                 PlanName = s.Plan.Name, PlanCode = s.Plan.Code, s.Plan.Description, s.Plan.MaxStudents, s.Plan.MaxUsers,
-                s.Plan.MaxFaculty, s.Plan.MaxReceiptEmailsPerMonth, s.Plan.CustomBranding,
+                s.Plan.MaxFaculty, s.Plan.MaxReceiptEmailsPerMonth, s.Plan.CustomBranding, s.Plan.MaxAiConversionsPerMonth,
                 s.Status, s.Price, s.Currency, s.Interval, s.CurrentPeriodStart, s.CurrentPeriodEnd
             })
             .FirstOrDefaultAsync(ct);
@@ -43,7 +43,7 @@ public static class BillingEndpoints
         var plans = await db.Plans.AsNoTracking()
             .Where(p => p.IsActive)
             .OrderBy(p => p.Interval).ThenBy(p => p.Price)
-            .Select(p => new { p.Code, p.Name, p.Description, p.Price, p.Currency, p.Interval, p.MaxStudents, p.MaxUsers, p.MaxFaculty, p.MaxReceiptEmailsPerMonth, p.CustomBranding })
+            .Select(p => new { p.Code, p.Name, p.Description, p.Price, p.Currency, p.Interval, p.MaxStudents, p.MaxUsers, p.MaxFaculty, p.MaxReceiptEmailsPerMonth, p.CustomBranding, p.MaxAiConversionsPerMonth })
             .ToListAsync(ct);
         var tenantId = currentUser.TenantId!.Value;
         var monthStart = PlanLimits.MonthStartUtc();
@@ -65,7 +65,8 @@ public static class BillingEndpoints
                 users = await db.Users.CountAsync(u => u.Active && u.Role != Roles.Faculty && u.Role != Roles.Student, ct),
                 faculty = await db.Faculty.CountAsync(f => f.Active, ct),
                 receiptEmails = await db.EmailMessages.CountAsync(m => m.TenantId == tenantId && m.Category == PlanLimits.ReceiptCategory
-                    && m.CreatedAtUtc >= monthStart, ct)
+                    && m.CreatedAtUtc >= monthStart, ct),
+                aiConversions = await db.TeachingAiConversions.CountAsync(c => c.CreatedAtUtc >= monthStart, ct)
             },
             onlinePayment = new { enabled = gateway.IsConfigured, provider = gateway.Name, keyId = gateway.PublicKey }
         });

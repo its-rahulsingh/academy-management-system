@@ -91,7 +91,9 @@ export class LoginComponent {
     this.error.set('');
     try {
       await this.auth.login(this.academyCode, this.email, this.password);
-      await this.router.navigateByUrl(this.auth.homeUrl());
+      // Back to the page that asked for sign-in (e.g. the phone remote's QR code); only paths inside the app.
+      const next = new URLSearchParams(location.search).get('next');
+      await this.router.navigateByUrl(next && /^\/(present|remote)\//.test(next) ? next : this.auth.homeUrl());
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {

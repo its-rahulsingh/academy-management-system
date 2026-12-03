@@ -1,4 +1,4 @@
-﻿using System.Text.RegularExpressions;
+using System.Text.RegularExpressions;
 using Academy.Api.Data;
 using Academy.Api.Domain;
 using Academy.Api.Infrastructure.Auth;
@@ -21,7 +21,7 @@ public static partial class PlatformEndpoints
         string? Code, string? Name, string? Description, decimal Price, BillingInterval Interval,
         int? MaxStudents, int? MaxUsers, bool IsActive = true,
         int? MaxFaculty = null, int? MaxReceiptEmailsPerMonth = null, bool CustomBranding = true,
-        bool ShowOnWebsite = true, bool Highlighted = false);
+        bool ShowOnWebsite = true, bool Highlighted = false, int? MaxAiConversionsPerMonth = null);
 
     public sealed record SuperAdminRequest(string? Name, string? Email, string? Password);
 
@@ -124,7 +124,7 @@ public static partial class PlatformEndpoints
             .Select(p => new
             {
                 p.Id, p.Code, p.Name, p.Description, p.Price, p.Currency, p.Interval, p.MaxStudents, p.MaxUsers, p.IsActive,
-                p.MaxFaculty, p.MaxReceiptEmailsPerMonth, p.CustomBranding, p.ShowOnWebsite, p.Highlighted,
+                p.MaxFaculty, p.MaxReceiptEmailsPerMonth, p.CustomBranding, p.ShowOnWebsite, p.Highlighted, p.MaxAiConversionsPerMonth,
                 Subscribers = db.Subscriptions.Count(s => s.PlanId == p.Id && s.Status != SubscriptionStatus.Cancelled)
             })
             .ToListAsync(ct));
@@ -134,7 +134,8 @@ public static partial class PlatformEndpoints
         if (!Validate.Name(request.Name)) return "Enter a plan name.";
         if (!CodePattern().IsMatch((request.Code ?? "").Trim().ToLowerInvariant())) return CodeRule;
         if (!Validate.AmountOrZero(request.Price)) return "Enter a valid price.";
-        if (request.MaxStudents is <= 0 || request.MaxUsers is <= 0 || request.MaxFaculty is <= 0 || request.MaxReceiptEmailsPerMonth is < 0)
+        if (request.MaxStudents is <= 0 || request.MaxUsers is <= 0 || request.MaxFaculty is <= 0 || request.MaxReceiptEmailsPerMonth is < 0
+            || request.MaxAiConversionsPerMonth is < 0)
             return "Limits must be positive, or blank for unlimited.";
         return null;
     }
@@ -174,6 +175,7 @@ public static partial class PlatformEndpoints
         plan.MaxUsers = request.MaxUsers;
         plan.MaxFaculty = request.MaxFaculty;
         plan.MaxReceiptEmailsPerMonth = request.MaxReceiptEmailsPerMonth;
+        plan.MaxAiConversionsPerMonth = request.MaxAiConversionsPerMonth;
         plan.ShowOnWebsite = request.ShowOnWebsite;
         plan.Highlighted = request.Highlighted;
         plan.CustomBranding = request.CustomBranding;

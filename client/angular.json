@@ -19,7 +19,7 @@
             "tsConfig": "tsconfig.app.json",
             "assets": [{ "glob": "**/*", "input": "public" }],
             "styles": ["src/styles.css"],
-            "allowedCommonJsDependencies": ["qrcode", "jsqr"]
+            "allowedCommonJsDependencies": ["pptxgenjs", "jszip", "qrcode", "jsqr"]
           },
           "configurations": {
             "production": {

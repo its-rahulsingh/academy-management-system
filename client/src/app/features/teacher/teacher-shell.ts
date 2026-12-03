@@ -12,10 +12,12 @@ const PORTAL_NAV = {
   teacher: [
     { label: 'Dashboard', icon: '▦', link: '/teacher', exact: true },
     { label: 'My payments', icon: '▣', link: '/teacher/payments', exact: false },
+    { label: 'Teaching studio', icon: '◧', link: '/teacher/teaching', exact: false },
   ],
   student: [
     { label: 'My dashboard', icon: '▦', link: '/student', exact: true },
     { label: 'Report card', icon: '☑', link: '/student/report-card', exact: false },
+    { label: 'Notes', icon: '◧', link: '/student/notes', exact: false },
   ],
 };
 

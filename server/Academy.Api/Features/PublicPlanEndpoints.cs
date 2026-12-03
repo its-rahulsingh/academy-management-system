@@ -51,6 +51,7 @@ public static class PublicPlanEndpoints
                 plan.MaxFaculty,
                 plan.MaxUsers,
                 plan.MaxReceiptEmailsPerMonth,
+                plan.MaxAiConversionsPerMonth,
                 plan.CustomBranding,
                 plan.Highlighted
             });

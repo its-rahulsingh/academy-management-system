@@ -1,0 +1,42 @@
+:host { position: fixed; inset: 0; z-index: 1000; display: block; background: #04070d; color: #fff; overflow: hidden; font-family: inherit; }
+.tp-stage { position: absolute; inset: 0; display: grid; place-items: center; }
+.tp-frame { position: relative; width: min(100vw, calc(100vh * 16 / 9)); }
+.tp-ink { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; pointer-events: none; }
+.tp-ink.drawing { pointer-events: auto; cursor: crosshair; }
+.tp-ink.erasing { cursor: cell; }
+.tp-blank { position: absolute; inset: 0; background: #000; display: grid; place-items: end center; padding-bottom: 2%; }
+.tp-blank.light { background: #fff; color: #17243a; }
+.tp-blank span { font-size: 12px; opacity: .35; letter-spacing: .12em; text-transform: uppercase; }
+
+.tp-bar {
+  position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
+  max-width: calc(100vw - 16px); overflow-x: auto; padding: 6px 8px; border-radius: 14px;
+  background: rgb(20 26 40 / .88); border: 1px solid rgb(255 255 255 / .12); box-shadow: 0 8px 30px rgb(0 0 0 / .35);
+  opacity: .28; transition: opacity .2s; scrollbar-width: none;
+}
+.tp-bar:hover, .tp-bar:focus-within { opacity: 1; }
+@media (hover: none) { .tp-bar { opacity: .7; } }
+.tp-bar button {
+  flex: none; min-width: 34px; height: 34px; padding: 0 9px; border-radius: 9px; border: 1px solid transparent;
+  background: transparent; color: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.tp-bar button:hover:not(:disabled) { background: rgb(255 255 255 / .1); }
+.tp-bar button.active { background: rgb(255 255 255 / .18); border-color: rgb(255 255 255 / .35); }
+.tp-bar button:disabled { opacity: .35; cursor: default; }
+.tp-bar button:focus-visible { outline: 2px solid #9d97ff; outline-offset: 1px; }
+.tp-bar .tp-color { min-width: 26px; width: 26px; height: 26px; padding: 0; border-radius: 50%; background: var(--ink); border: 2px solid rgb(255 255 255 / .25); }
+.tp-bar .tp-color.active { border-color: #fff; box-shadow: 0 0 0 2px #5147df; background: var(--ink); }
+.tp-count { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; min-width: 54px; text-align: center; opacity: .85; }
+.tp-sep { flex: none; width: 1px; height: 22px; background: rgb(255 255 255 / .18); margin: 0 4px; }
+
+.tp-modal { position: fixed; inset: 0; background: rgb(0 0 0 / .6); display: grid; place-items: center; padding: 16px; }
+.tp-card { background: #fff; color: #17243a; border-radius: 16px; padding: 24px; max-width: 380px; width: 100%; text-align: center; display: grid; gap: 10px; justify-items: center; }
+.tp-card h2 { margin: 0; font-size: 20px; }
+.tp-card p { margin: 0; font-size: 14px; color: #4b5068; }
+.tp-card img { width: 240px; height: 240px; }
+.tp-card .tp-link { font-size: 12px; word-break: break-all; color: #6d7186; }
+.tp-card .tp-state { font-weight: 700; color: #2f7d5b; }
+.tp-card button { border: 0; border-radius: 10px; padding: 10px 22px; background: #5147df; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+
+.tp-loading, .tp-error { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center; color: #cfd6e4; }
+.tp-error button { border: 0; border-radius: 10px; padding: 10px 18px; background: #5147df; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }

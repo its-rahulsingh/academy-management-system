@@ -39,6 +39,8 @@ public static class Startup
         services.AddSingleton<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
         services.AddSingleton<SessionService>();
         services.AddSingleton<Usage.UsageTracker>();
+        services.AddSingleton<Ai.NotesAi>();
+        services.AddSingleton<Features.TeachingLiveHub>();
 
         services.Configure<SubscriptionOptions>(configuration.GetSection(SubscriptionOptions.Section));
         services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.Section));
@@ -196,6 +198,7 @@ public static class Startup
         academy.MapUserEndpoints();
         academy.MapAuditEndpoints();
         academy.MapAuditDashboardEndpoints();
+        academy.MapTeachingStudioEndpoints();
 
         // Single-page app: any other GET returns index.html so the browser router can handle the path.
         app.MapFallback(async context =>

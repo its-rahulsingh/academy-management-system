@@ -159,6 +159,47 @@ only the reviewed marks are stored. Wrong-password attempts are now logged for t
 faculty member, an expense, a flag or any row of the full log) shows that record's changes newest first, including its
 payments and discounts, bills, or classes and payouts.
 
+### Teaching Studio (notes to PowerPoint)
+
+**Teaching studio** (Super Admin, Admin, and faculty in their portal) turns a chapter's notes into a classroom
+presentation in the style used by coaching institutes: one question per slide, with space for the teacher to solve it.
+
+1. Enter the chapter, subject and class, then paste the notes or upload a Word file, text file, PDF or photo.
+2. The slides are made: a section title for each heading, and one slide per question, with options for multiple choice
+   and the answer or solution kept as the teacher's private answer.
+3. The teacher reviews and edits each slide (type, question, options, private answer, writing space), adds blank board
+   slides, reorders or deletes, and sets the style: the label on question slides ("QUESTION", "SOLVE", "CONCEPT CHECK";
+   chosen by subject), the colour and a blackboard or whiteboard look. The academy's logo and name are on every slide.
+4. **Download PowerPoint** builds the .pptx in the browser: a title slide, then the slides with a work area; each answer
+   goes into the **presenter notes**, so the class sees only the question.
+
+**Converting.** With an Anthropic API key (`Anthropic__ApiKey`, or `ANTHROPIC_API_KEY`) the notes are converted by
+Claude (`Teaching__AiModel`, default `claude-opus-5-5`), which handles any notes, PDFs and photos of notes, writes
+formulas in Unicode (x², H₂SO₄) and keeps Hindi as Hindi. Without a key, over the allowance, or if the AI fails,
+built-in rules convert notes written the usual way (numbered lines, "Q1", "Example", options a–d, "Ans:" /
+"Solution:"); PDFs and photos then need AI. Decks are private to the teacher who made them; Super Admins and Admins see
+all of the academy's decks.
+
+**AI allowance by plan.** Each plan sets **AI slide conversions a month** (Plans screen: blank is unlimited, 0 is rules
+only). The count runs per calendar month in India time, is kept apart from the decks (deleting or duplicating a deck
+neither gives back nor uses a conversion), and shows on the academy's Billing page and in the studio. An academy without
+a subscription falls back to `Teaching__MonthlyAiConversions` (default 60). Existing plans were set to 60, the free plan
+to 10.
+
+**Presenting live.** **▶ Present** opens the deck full screen (`/present/{id}`) for the classroom screen or smart board:
+- a pen in five colours, a highlighter, an eraser, undo and clear; ink is kept per slide while presenting, not saved;
+  with a stylus, touches of the palm are ignored;
+- arrow keys, Page Up/Down (presentation clickers) and Space move the slides; B blanks the screen; F is full screen;
+- **📱 Phone remote:** a QR code opens `/remote/{id}` on the teacher's phone (signed in as themselves). The phone shows
+  the slide on the board, its **private answer** and the next slide, with big Back / Next buttons (or swipe), Blank board
+  and Wipe ink. Board and phone stay in step through a server-sent event stream; the server keeps only the slide number,
+  in memory, per teacher and deck.
+
+**Sharing with students.** In the editor, **Share with students** publishes the deck to chosen courses, with or without
+the answers. Students of those courses find it under **Notes** in their portal: every slide, the answers if shared, and
+a download. They always see the latest saved version; the teacher's source notes are never sent. Unticking every course
+makes it private again.
+
 ### Owner analytics
 
 **Platform → Analytics** (owner only) has five tabs. It shows counts, times and totals per academy, never an academy's

@@ -25,6 +25,7 @@ const ACADEMY_NAV: NavItem[] = [
   { label: 'Payments', icon: '▣', link: '/app/payments', permission: Permission.PaymentsRead },
   { label: 'Expenses', icon: '▥', link: '/app/expenses', permission: Permission.ExpensesRead },
   { label: 'Tests', icon: '☑', link: '/app/tests', permission: Permission.TestsRead },
+  { label: 'Teaching studio', icon: '◧', link: '/app/teaching', permission: Permission.TeachingStudio },
   { label: 'Reports', icon: '◔', link: '/app/reports', permission: Permission.ReportsRead },
   { label: 'Daily report', icon: '◑', link: '/app/daily-report', permission: Permission.ReportsActivity },
   { label: 'Users', icon: '⚙', link: '/app/users', permission: Permission.UsersManage },

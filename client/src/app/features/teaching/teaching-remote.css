@@ -1,0 +1,33 @@
+:host { position: fixed; inset: 0; display: flex; flex-direction: column; background: #0d1422; color: #eef2f8; font-family: inherit; }
+.tr-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-bottom: 1px solid rgb(255 255 255 / .08); }
+.tr-top div { display: flex; flex-direction: column; min-width: 0; }
+.tr-top strong { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-top small { font-size: 12px; color: #9fb0c8; }
+.tr-pill { flex: none; font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 99px; background: rgb(255 255 255 / .08); color: #c7cfdc; }
+.tr-pill.on { background: rgb(121 223 184 / .16); color: #79dfb8; }
+
+.tr-main { flex: 1; overflow-y: auto; padding: 14px 16px; display: grid; gap: 12px; align-content: start; }
+.tr-card { background: #16233a; border-radius: 14px; padding: 14px; border-top: 4px solid var(--accent); }
+.tr-label { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: .1em; color: #101b2c; background: var(--accent); padding: 3px 8px; border-radius: 6px; }
+.tr-q { margin: 10px 0 0; font-size: 17px; line-height: 1.45; white-space: pre-wrap; }
+.tr-options { margin: 8px 0 0; padding-left: 22px; font-size: 15px; line-height: 1.5; }
+.tr-answer { background: #fff7e0; color: #3b2f0c; border-radius: 14px; padding: 14px; }
+.tr-answer h2 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; }
+.tr-answer h2 small { text-transform: none; letter-spacing: 0; font-weight: 600; opacity: .65; margin-left: 6px; }
+.tr-answer p { margin: 0; font-size: 16px; line-height: 1.5; white-space: pre-wrap; }
+.tr-next { border: 1px dashed rgb(255 255 255 / .18); border-radius: 12px; padding: 10px 12px; }
+.tr-next small { font-size: 10px; letter-spacing: .14em; color: #9fb0c8; font-weight: 800; }
+.tr-next p { margin: 4px 0 0; font-size: 14px; color: #c7cfdc; white-space: pre-wrap; }
+
+.tr-controls { padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid rgb(255 255 255 / .08); display: grid; gap: 8px; }
+.tr-controls button { font: inherit; font-weight: 800; border-radius: 12px; border: 1px solid rgb(255 255 255 / .14); background: rgb(255 255 255 / .06); color: #fff; cursor: pointer; }
+.tr-controls button:disabled { opacity: .35; }
+.tr-controls button.active { background: rgb(255 255 255 / .2); }
+.tr-small { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tr-small button { height: 42px; font-size: 14px; }
+.tr-big { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; }
+.tr-big button { height: 64px; font-size: 18px; }
+.tr-big .next { background: #5147df; border-color: #5147df; }
+
+.tr-error { flex: 1; display: grid; place-content: center; gap: 12px; text-align: center; padding: 16px; color: #c7cfdc; }
+.tr-error a { color: #b5b0ff; font-weight: 700; }

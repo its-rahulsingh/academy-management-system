@@ -1,0 +1,59 @@
+.ts-status { font-size: 13px; padding: 10px 14px; border-radius: 10px; background: #f3f4f9; color: #4b5068; margin-bottom: 16px; }
+.ts-status.on { background: #ecebff; color: #3d3796; }
+.ts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+.ts-card { background: #fff; border: 1px solid #edf0f5; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+.ts-card-main { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 4px; padding: 0 0 12px; }
+.ts-card-main:focus-visible { outline: 2px solid #5147df; outline-offset: -2px; }
+.ts-card-main strong { padding: 10px 14px 0; font-size: 15px; }
+.ts-card-main small { padding: 0 14px; font-size: 12px; color: #6d7186; }
+.ts-swatch { display: flex; align-items: flex-end; height: 86px; padding: 12px 14px; background: #101b2c; border-bottom: 4px solid var(--accent); }
+.ts-swatch.light { background: #f5f7fa; }
+.ts-swatch b { font-size: 11px; letter-spacing: .12em; color: #101b2c; background: var(--accent); padding: 4px 8px; border-radius: 6px; }
+.ts-card-actions { display: flex; gap: 12px; padding: 10px 14px; border-top: 1px solid #f1f2f7; margin-top: auto; }
+.ts-empty { grid-column: 1 / -1; text-align: center; padding: 40px 20px; background: #fff; border: 1px dashed #d8d6f5; border-radius: 12px; display: grid; gap: 8px; justify-items: center; }
+.ts-empty p { margin: 0; color: #6d7186; font-size: 13px; }
+.ts-form textarea { font-family: inherit; }
+.three-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.ts-or { text-align: center; color: #9195a7; font-size: 12px; margin: 10px 0; }
+.ts-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+
+.ts-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.ts-top-title { flex: 1; min-width: 200px; display: flex; flex-direction: column; }
+.ts-top-title strong { font-size: 18px; }
+.ts-top-title small { font-size: 12px; color: #6d7186; }
+.ts-editor { display: grid; grid-template-columns: 220px minmax(0, 1fr) 260px; gap: 16px; align-items: start; }
+.ts-rail { display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - 220px); overflow-y: auto; }
+.ts-thumb { display: flex; gap: 8px; align-items: flex-start; text-align: left; padding: 8px 10px; border-radius: 10px; background: #fff; border: 1px solid #edf0f5; cursor: pointer; font: inherit; }
+.ts-thumb.active { border-color: #5147df; background: #f3f2ff; }
+.ts-num { flex: none; width: 24px; height: 24px; border-radius: 6px; background: #ecebff; color: #4c43c9; font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+.ts-thumb-text { font-size: 12px; color: #3d4260; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ts-rail-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 6px 4px; }
+.ts-main { display: grid; gap: 14px; min-width: 0; }
+
+.ts-fields textarea { font-family: inherit; }
+.ts-option { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ts-option input { flex: 1; }
+.ts-slide-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.ts-design { position: sticky; top: 16px; }
+.ts-design h3 { margin: 0 0 6px; font-size: 14px; }
+.ts-accents { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.ts-accents button { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+.ts-accents button.active { border-color: #17243a; box-shadow: 0 0 0 2px #fff inset; }
+.ts-accents input[type=color] { width: 30px; height: 28px; padding: 0; border: 0; background: none; }
+.ts-design .segmented { margin-bottom: 10px; }
+
+@media (max-width: 1180px) {
+  .ts-editor { grid-template-columns: 200px minmax(0, 1fr); }
+  .ts-design { grid-column: 1 / -1; position: static; }
+}
+@media (max-width: 760px) {
+  .ts-editor { grid-template-columns: 1fr; }
+  .ts-rail { flex-direction: row; overflow-x: auto; max-height: none; }
+  .ts-thumb { min-width: 160px; }
+  .ts-rail-actions { flex-direction: row; }
+  .three-fields { grid-template-columns: 1fr; }
+}
+.ts-design h3.gap-top { margin-top: 18px; }
+.ts-shared { padding: 0 14px; font-size: 12px; font-weight: 700; color: #2f7d5b; }
+.ts-courses { display: grid; gap: 2px; max-height: 180px; overflow-y: auto; margin-bottom: 6px; }
+.ts-publish { width: 100%; margin-top: 8px; }

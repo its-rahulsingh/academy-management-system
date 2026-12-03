@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Claims;
 using Academy.Api.Data;
@@ -182,7 +182,9 @@ public sealed class UsageMiddleware(RequestDelegate next, UsageTracker tracker)
     public async Task InvokeAsync(HttpContext http)
     {
         var path = http.Request.Path;
-        if (!path.StartsWithSegments("/api") || path.StartsWithSegments("/api/health") || HttpMethods.IsOptions(http.Request.Method))
+        // Live event streams stay open for a whole class, so their "response time" would distort the timings.
+        if (!path.StartsWithSegments("/api") || path.StartsWithSegments("/api/health") || HttpMethods.IsOptions(http.Request.Method)
+            || http.Request.Headers.Accept.ToString().Contains("text/event-stream"))
         {
             await next(http);
             return;
