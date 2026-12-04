@@ -21,7 +21,7 @@ Stack: Angular 21 · ASP.NET Core 10 · PostgreSQL · one Docker container (Rend
 | Student | One student | Their own portal only: fees, receipts, subjects and test results. Created from the student record. |
 
 Faculty and student logins do not count towards the plan's user limit. Every new login is emailed its sign-in details and
-starting password, and must choose its own password before it can do anything else. Passwords need at least 5 characters; five
+starting password, and must choose its own password before it can do anything else. Passwords need at least 5 characters; ten
 wrong attempts lock an account for 15 minutes.
 
 Endpoints require a *permission*; roles map to permissions in `server/Academy.Api/Infrastructure/Auth/Permissions.cs`.

@@ -36,7 +36,7 @@ public sealed class SessionService(IMemoryCache cache, IPasswordHasher<AppUser> 
     /// </summary>
     private static readonly TimeSpan StampCacheTime = TimeSpan.FromSeconds(30);
 
-    public const int MaxFailedLogins = 5;
+    public const int MaxFailedLogins = 10;
     public static readonly TimeSpan LockoutTime = TimeSpan.FromMinutes(15);
 
     public void SetPassword(AppUser user, string password)

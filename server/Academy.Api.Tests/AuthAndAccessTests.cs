@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using Academy.Api.Domain;
+using Academy.Api.Infrastructure.Auth;
 using Academy.Api.Infrastructure.Email;
 using Academy.Api.Tests.Support;
 using Microsoft.Extensions.DependencyInjection;
@@ -78,7 +79,7 @@ public sealed class AuthAndAccessTests(AppFactory factory)
         var login = new { academyCode = academy.Code, email = $"admin@{academy.Code}.test", password = "definitely-wrong" };
         var browser = factory.NewBrowser();
 
-        for (var attempt = 0; attempt < 5; attempt++)
+        for (var attempt = 0; attempt < SessionService.MaxFailedLogins; attempt++)
             Assert.Equal(HttpStatusCode.Unauthorized, (await browser.PostAsJsonAsync("/api/auth/login", login)).StatusCode);
 
         var correct = await browser.PostAsJsonAsync("/api/auth/login", login with { password = AppFactory.Password });
