@@ -73,6 +73,7 @@ export const Permission = {
   SettingsManage: 'settings.manage',
   /** Teaching Studio: turn chapter notes into classroom presentations. */
   TeachingStudio: 'teaching.studio',
+  LecturesManage: 'lectures.manage',
 } as const;
 
 // ---- Branding and admissions ----
@@ -87,16 +88,12 @@ export interface Branding {
   emailSenderName: string;
   /** Where replies to the academy's emails go. */
   replyToEmail: string;
-  /** False on plans without custom branding: the logo is not shown and cannot be uploaded. */
-  customBranding: boolean;
 }
 
 export interface PublicAcademy {
   name: string;
   tagline: string;
   logoUrl: string | null;
-  /** Present on the admission form: false keeps the "Powered by Ojas" credit. */
-  customBranding?: boolean;
 }
 
 export interface AdmissionForm {
@@ -329,7 +326,11 @@ export type ClockMethod = 'Qr' | 'Location' | 'Staff' | 'Manual' | 'Auto';
 
 export interface ClockStatus {
   serverNowUtc: string;
-  running: { id: string; inAtUtc: string; inMethod: ClockMethod; subjectName: string | null } | null;
+  running: {
+    id: string; inAtUtc: string; inMethod: ClockMethod; subjectName: string | null;
+    /** The lecture this clock-in started: its courses and whether the roll is taken. */
+    lecture: { id: string; rollTaken: boolean; courses: string[] } | null;
+  } | null;
   /** Classes left running past midnight and closed by the system; unpaid until an end time is entered. */
   needsEndTime: { id: string; inAtUtc: string; subjectName: string | null }[];
   locationAvailable: boolean;
@@ -410,6 +411,23 @@ export interface StudentPortalOverview {
   };
   subjects: { name: string; faculty: string[] }[];
   recentTests: { title: string; subject: string; testDate: string; marks: number; maxMarks: number; percent: number }[];
+  attendance: StudentAttendance;
+  syllabus: SyllabusSubject[];
+  homework: { date: string; homework: string; topic: string; subject: string | null }[];
+  timetable: TimetableSlot[];
+  holidays: { date: string; name: string }[];
+}
+
+/** A student's attendance from the lectures with a roll. */
+export interface StudentAttendance {
+  lectures: number;
+  excused: number;
+  present: number;
+  late: number;
+  absent: number;
+  percent: number | null;
+  subjects: { subject: string; lectures: number; attended: number; percent: number | null }[];
+  recent: { date: string; startAtUtc: string; subject: string | null; faculty: string | null; topic: string; mark: AttendanceMark }[];
 }
 
 // ---- Faculty portal ----
@@ -556,6 +574,7 @@ export interface StudentReportCard {
     lowest: { title: string; percent: number } | null;
   };
   subjects: { subject: string; tests: number; averagePercent: number }[];
+  attendance: StudentAttendance;
   tests: {
     testId: string;
     title: string;
@@ -706,6 +725,8 @@ export interface Invoice {
   paidAtUtc: string | null;
   paymentMethod: string | null;
   notes?: string;
+  /** Set on a bill for AI credits rather than for a plan period. */
+  aiCredits?: number | null;
 }
 
 /** A plan as an academy sees it on its Subscription page. */
@@ -720,9 +741,8 @@ export interface PlanOffer {
   maxUsers: number | null;
   maxFaculty: number | null;
   maxReceiptEmailsPerMonth: number | null;
-  /** AI notes-to-slides conversions a month in Teaching Studio. Null is unlimited. */
-  maxAiConversionsPerMonth: number | null;
-  customBranding: boolean;
+  /** AI credits a month for Teaching Studio (1 credit = ₹1 of AI cost). Null is unlimited; 0 is no AI. */
+  aiCreditsPerMonth: number | null;
 }
 
 export interface BillingOverview {
@@ -734,8 +754,10 @@ export interface BillingOverview {
     maxUsers: number | null;
     maxFaculty: number | null;
     maxReceiptEmailsPerMonth: number | null;
-    maxAiConversionsPerMonth: number | null;
-    customBranding: boolean;
+    aiCreditsPerMonth: number | null;
+    /** One pack of AI credits the academy can buy on this plan; 0 when none are sold. */
+    aiTopUpCredits: number;
+    aiTopUpPrice: number;
     status: SubscriptionStatus;
     price: number;
     currency: string;
@@ -745,7 +767,9 @@ export interface BillingOverview {
   } | null;
   invoices: Invoice[];
   plans: PlanOffer[];
-  usage: { students: number; users: number; faculty: number; receiptEmails: number; aiConversions: number };
+  usage: { students: number; users: number; faculty: number; receiptEmails: number; aiCredits: number };
+  /** Monthly credits from the plan plus bought or granted credits that roll over. `available` is null when unlimited. */
+  aiCredits: { monthly: number | null; monthlyUsed: number; topUp: number; debt: number; available: number | null };
   onlinePayment: { enabled: boolean; provider: string; keyId: string | null };
 }
 
@@ -771,9 +795,12 @@ export interface Plan {
   maxUsers: number | null;
   maxFaculty: number | null;
   maxReceiptEmailsPerMonth: number | null;
-  /** AI notes-to-slides conversions a month in Teaching Studio. Null is unlimited. */
-  maxAiConversionsPerMonth: number | null;
-  customBranding: boolean;
+  /** AI credits a month for Teaching Studio (1 credit = ₹1 of AI cost). Null is unlimited; 0 is no AI. */
+  aiCreditsPerMonth: number | null;
+  /** The AI models teachers may pick, comma separated: quick, balanced, best. */
+  aiTiers: string;
+  aiTopUpCredits: number;
+  aiTopUpPrice: number;
   isActive: boolean;
   /** Listed on the website's price list. */
   showOnWebsite: boolean;
@@ -827,6 +854,16 @@ export interface TenantDetail {
   users: AppUser[];
   invoices: Invoice[];
   usage: { students: number; courses: number; users: number };
+  ai: TenantAi;
+}
+
+/** An academy's AI credits and what its AI really cost this month, for the platform owner. */
+export interface TenantAi {
+  monthlyUsed: number;
+  topUp: number;
+  debt: number;
+  thisMonth: { tier: string; conversions: number; credits: number; costUsd: number }[];
+  recent: { id: string; kind: 'Charge' | 'Refund' | 'TopUp' | 'Grant'; credits: number; tier: string; model: string; inputTokens: number; outputTokens: number; costUsd: number; title: string; createdAtUtc: string }[];
 }
 
 export interface PlatformSummary {
@@ -867,9 +904,8 @@ export interface PublicPlan {
   maxFaculty: number | null;
   maxUsers: number | null;
   maxReceiptEmailsPerMonth: number | null;
-  /** AI notes-to-slides conversions a month in Teaching Studio. Null is unlimited. */
-  maxAiConversionsPerMonth: number | null;
-  customBranding: boolean;
+  /** AI credits a month for Teaching Studio (1 credit = ₹1 of AI cost). Null is unlimited; 0 is no AI. */
+  aiCreditsPerMonth: number | null;
   highlighted: boolean;
 }
 
@@ -914,4 +950,167 @@ export interface ActivityDashboard {
   byArea: { entityType: string; count: number }[];
   flagCounts: { red: number; orange: number; yellow: number; reviewed: number };
   flags: ActivityFlag[];
+}
+
+// ---- Lectures and attendance ----
+
+/** Excused: on approved leave; it does not count towards attendance either way. */
+export type AttendanceMark = 'Present' | 'Absent' | 'Late' | 'Excused';
+
+export interface LectureOptions {
+  courses: { id: string; name: string }[];
+  subjects: { id: string; name: string }[];
+  /** Only for the office. */
+  faculty: { id: string; name: string }[];
+  /** For a teacher: the courses and subject the timetable has for them now. */
+  suggested: { courseIds: string[]; subjectId: string | null; startTime: string; endTime: string } | null;
+}
+
+export interface RollCall {
+  lecture: {
+    id: string;
+    date: string;
+    startAtUtc: string;
+    endAtUtc: string | null;
+    topic: string;
+    homework: string;
+    chapterIds: string[];
+    facultyId: string | null;
+    subjectId: string | null;
+    byOffice: boolean;
+    subjectName: string | null;
+    facultyName: string | null;
+    courses: { id: string; name: string }[];
+    rollTaken: boolean;
+    rollTakenAtUtc: string | null;
+  };
+  students: { id: string; name: string; course: string; mark: AttendanceMark | null; onLeave: boolean }[];
+}
+
+export interface LectureCard {
+  id: string;
+  startAtUtc: string;
+  endAtUtc: string | null;
+  /** Running, Done, or NeedsEndTime (left running and closed at midnight). */
+  status: 'Running' | 'Done' | 'NeedsEndTime';
+  facultyName: string | null;
+  subjectName: string | null;
+  courses: { id: string; name: string }[];
+  topic: string;
+  byOffice: boolean;
+  /** The teaching time's review: Approved, Pending, Rejected, Voided; null for office records and running classes. */
+  review: string | null;
+  inMethod: string | null;
+  outMethod: string | null;
+  deck: { deckId: string; sessionId: string | null; title: string; inkSlides: number; slidesShown: number; slideCount: number } | null;
+  rollTaken: boolean;
+  present: number;
+  late: number;
+  absent: number;
+  excused: number;
+  expected: number;
+  absentees: string[];
+  lateNames: string[];
+  homework: string;
+  chapters: string[];
+  /** The timetable slot this lecture was held for, and how late it started. */
+  slot: { startTime: string; endTime: string; lateMinutes: number } | null;
+}
+
+export interface LectureDay {
+  date: string;
+  serverNowUtc: string;
+  summary: {
+    lectures: number;
+    running: number;
+    minutes: number;
+    rollsTaken: number;
+    rollsMissing: number;
+    present: number;
+    late: number;
+    absent: number;
+    attendancePercent: number | null;
+    absentStudents: number;
+    planned: number;
+    missed: number;
+  };
+  holiday: string | null;
+  /** Timetable classes that started over 15 minutes ago with no lecture. */
+  missedSlots: TimetableSlot[];
+  lectures: LectureCard[];
+  absentStudents: { studentId: string; name: string; course: string; missed: string[] }[];
+  coursesWithoutLecture: { id: string; name: string; students: number }[];
+  /** Students absent on each of their last few days with a roll. */
+  absentStreaks: { studentId: string; name: string; phone: string; course: string; days: number; since: string }[];
+}
+
+export interface TimetableSlot {
+  id: string;
+  courseId: string;
+  courseName: string;
+  /** 0 = Sunday … 6 = Saturday. */
+  day: number;
+  startTime: string;
+  endTime: string;
+  subjectId: string | null;
+  subjectName: string | null;
+  facultyId: string | null;
+  facultyName: string | null;
+}
+
+export interface SyllabusChapterRow { id: string; title: string; doneOn: string | null; taughtOn: string[]; done: boolean }
+export interface SyllabusSubject { subjectId: string; subjectName: string; total: number; done: number; percent: number | null; chapters: SyllabusChapterRow[] }
+export interface SyllabusPage {
+  courses: { id: string; name: string; total: number; done: number }[];
+  courseId: string | null;
+  subjects: SyllabusSubject[];
+  allSubjects: { id: string; name: string }[];
+}
+
+export interface LectureChapters {
+  homework: string;
+  chapters: { id: string; title: string; subject: string; course: string; covered: boolean; doneBefore: boolean }[];
+}
+
+export interface HolidayRow { id: string; date: string; name: string }
+
+export type LeaveStatus = 'Pending' | 'Approved' | 'Rejected';
+export interface LeaveRow {
+  id: string; studentId: string; studentName: string; course: string; fromDate: string; toDate: string; days: number;
+  reason: string; status: LeaveStatus; requestedAtUtc: string;
+}
+
+export interface RegisterPage {
+  courses: { id: string; name: string }[];
+  register: {
+    courseId: string; courseName: string; month: string;
+    days: { date: string; lectures: number; holiday: string | null }[];
+    students: { id: string; name: string; cells: Partial<Record<string, string>>; lectures: number; attended: number; late: number; absent: number; excused: number; percent: number | null }[];
+  } | null;
+}
+
+export interface LectureInsights {
+  from: string; to: string; weeks: number; threshold: number;
+  summary: { lectures: number; percent: number | null; planned: number; missed: number; lowAttendance: number };
+  weekly: { weekStart: string; lectures: number; marked: number; percent: number | null }[];
+  byCourse: { courseId: string; name: string; lectures: number; percent: number | null }[];
+  bySubject: { name: string; lectures: number; percent: number | null }[];
+  teachers: {
+    facultyId: string; name: string; lectures: number; minutes: number; planned: number; missed: number;
+    lateStarts: number; averageLateMinutes: number; rollsTaken: number; rollsPercent: number | null;
+  }[];
+  lowAttendance: { studentId: string; name: string; phone: string; course: string; lectures: number; attended: number; percent: number | null }[];
+}
+
+export interface MyLecture {
+  id: string;
+  date: string;
+  startAtUtc: string;
+  endAtUtc: string | null;
+  topic: string;
+  rollTaken: boolean;
+  subjectName: string | null;
+  courses: string[];
+  present: number;
+  marked: number;
 }

@@ -40,6 +40,8 @@ public static class Startup
         services.AddSingleton<SessionService>();
         services.AddSingleton<Usage.UsageTracker>();
         services.AddSingleton<Ai.NotesAi>();
+        services.AddSingleton<Ai.AiCatalog>();
+        services.AddScoped<Ai.AiCreditService>();
         services.AddSingleton<Features.TeachingLiveHub>();
 
         services.Configure<SubscriptionOptions>(configuration.GetSection(SubscriptionOptions.Section));
@@ -199,6 +201,9 @@ public static class Startup
         academy.MapAuditEndpoints();
         academy.MapAuditDashboardEndpoints();
         academy.MapTeachingStudioEndpoints();
+        academy.MapLectureEndpoints();
+        academy.MapClassPlanningEndpoints();
+        academy.MapLectureReportEndpoints();
 
         // Single-page app: any other GET returns index.html so the browser router can handle the path.
         app.MapFallback(async context =>

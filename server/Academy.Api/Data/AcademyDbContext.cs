@@ -47,7 +47,18 @@ public sealed partial class AcademyDbContext(DbContextOptions<AcademyDbContext> 
     public DbSet<ExpenseProof> ExpenseProofs => Set<ExpenseProof>();
     public DbSet<TeachingDeck> TeachingDecks => Set<TeachingDeck>();
     public DbSet<TeachingDeckCourse> TeachingDeckCourses => Set<TeachingDeckCourse>();
-    public DbSet<TeachingAiConversion> TeachingAiConversions => Set<TeachingAiConversion>();
+    public DbSet<TeachingSession> TeachingSessions => Set<TeachingSession>();
+    public DbSet<Lecture> Lectures => Set<Lecture>();
+    public DbSet<LectureCourse> LectureCourses => Set<LectureCourse>();
+    public DbSet<LectureAttendance> LectureAttendances => Set<LectureAttendance>();
+    public DbSet<TimetableSlot> TimetableSlots => Set<TimetableSlot>();
+    public DbSet<SyllabusChapter> SyllabusChapters => Set<SyllabusChapter>();
+    public DbSet<LectureChapter> LectureChapters => Set<LectureChapter>();
+    public DbSet<Holiday> Holidays => Set<Holiday>();
+    public DbSet<StudentLeave> StudentLeaves => Set<StudentLeave>();
+    public DbSet<TeachingSessionInk> TeachingSessionInks => Set<TeachingSessionInk>();
+    public DbSet<AiCreditEntry> AiCreditEntries => Set<AiCreditEntry>();
+    public DbSet<AiCreditAccount> AiCreditAccounts => Set<AiCreditAccount>();
     public DbSet<AcademyTest> Tests => Set<AcademyTest>();
     public DbSet<TestResult> TestResults => Set<TestResult>();
     public DbSet<TenantCounter> TenantCounters => Set<TenantCounter>();
@@ -151,7 +162,7 @@ public sealed partial class AcademyDbContext(DbContextOptions<AcademyDbContext> 
     }
 
     private static readonly HashSet<Type> NotAudited =
-        [typeof(AuditLog), typeof(EmailMessage), typeof(PasswordResetToken), typeof(TenantCounter), typeof(Batch), typeof(TenantLogo), typeof(AuditFlagReview),
+        [typeof(AuditLog), typeof(EmailMessage), typeof(PasswordResetToken), typeof(TenantCounter), typeof(Batch), typeof(TenantLogo), typeof(AuditFlagReview), typeof(AiCreditEntry), typeof(AiCreditAccount), typeof(TeachingSessionInk), typeof(LectureAttendance), typeof(LectureCourse), typeof(LectureChapter),
         typeof(Infrastructure.Usage.UsageHour), typeof(Infrastructure.Usage.UsageUserHour), typeof(Infrastructure.Usage.UsagePeakHour), typeof(Infrastructure.Usage.DatabaseSizeDay)];
 
     /// <summary>Bookkeeping columns whose changes are noise in an audit trail.</summary>
@@ -162,7 +173,9 @@ public sealed partial class AcademyDbContext(DbContextOptions<AcademyDbContext> 
         // A file's bytes: the log keeps its name, type and size instead.
         nameof(ExpenseProof.Data),
         // A deck's notes and slides are large and change on every save; the log keeps who changed which deck and when.
-        nameof(TeachingDeck.Notes), nameof(TeachingDeck.SlidesJson)
+        nameof(TeachingDeck.Notes), nameof(TeachingDeck.SlidesJson),
+        // A class's copy of the slides, and the count of written slides that changes as the teacher writes.
+        nameof(TeachingSession.SnapshotJson), nameof(TeachingSession.InkSlides)
     ];
 
     private void AddAuditEntries()

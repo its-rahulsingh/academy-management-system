@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Academy.Api.Domain;
 using Academy.Api.Features;
+using Academy.Api.Infrastructure.Ai;
 using Academy.Api.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 
@@ -147,45 +148,192 @@ public sealed class TeachingStudioTests(AppFactory factory)
         (await (await (client ?? academy.Admin).PostAsJsonAsync("/api/teaching/decks",
             new { title = "Laws of Motion", subject = "Physics", notes = PhysicsNotes })).ReadJsonAsync())["deck"]!["id"]!.GetValue<Guid>();
 
-    [Fact]
-    public async Task The_AI_allowance_comes_from_the_academys_plan()
+    /// <summary>Puts the academy on a new plan with the given AI credits, models and top-up pack.</summary>
+    private static async Task<JsonNode> AiPlanAsync(TestAcademy academy, int? credits, string tiers, int topUpCredits = 0, decimal topUpPrice = 0)
     {
-        var academy = await factory.NewAcademyAsync();
-        // The test plan sets no AI limit: unlimited.
-        var status = await academy.Admin.GetJsonAsync("/api/teaching/status");
-        Assert.Null(status["aiLimit"]);
-        Assert.Equal(0, status["aiUsed"]!.GetValue<int>());
-
-        // The owner sells a plan with 2 AI conversions a month and moves the academy onto it.
         var code = $"ai{Guid.NewGuid():N}"[..12];
         Assert.Equal(HttpStatusCode.Created, (await academy.Owner.PostAsJsonAsync("/api/platform/plans",
-            new { code, name = "AI two", price = 499, interval = "Monthly", maxAiConversionsPerMonth = 2 })).StatusCode);
+            new { code, name = "AI plan", price = 499, interval = "Monthly", aiCreditsPerMonth = credits, aiTiers = tiers, aiTopUpCredits = topUpCredits, aiTopUpPrice = topUpPrice })).StatusCode);
         var plan = (await academy.Owner.GetJsonAsync("/api/platform/plans")).AsArray().Single(p => p!["code"]!.GetValue<string>() == code)!;
-        Assert.Equal(2, plan["maxAiConversionsPerMonth"]!.GetValue<int>());
-        Assert.Equal(HttpStatusCode.BadRequest, (await academy.Owner.PutAsJsonAsync($"/api/platform/plans/{plan["id"]}",
-            new { code, name = "AI two", price = 499, interval = "Monthly", maxAiConversionsPerMonth = -1 })).StatusCode);
-
-        await factory.WithDbAsync(async db =>
+        await academy.Factory.WithDbAsync(async db =>
         {
             var subscription = await db.Subscriptions.IgnoreQueryFilters().SingleAsync(s => s.TenantId == academy.Id);
             subscription.PlanId = plan["id"]!.GetValue<Guid>();
-            // Two conversions this month, one last month (does not count). Deleting their decks gives nothing back.
-            db.TeachingAiConversions.Add(new TeachingAiConversion { TenantId = academy.Id, Title = "a" });
-            db.TeachingAiConversions.Add(new TeachingAiConversion { TenantId = academy.Id, Title = "b" });
-            db.TeachingAiConversions.Add(new TeachingAiConversion { TenantId = academy.Id, Title = "old", CreatedAtUtc = DateTime.UtcNow.AddDays(-40) });
             return await db.SaveChangesAsync();
         });
+        return plan;
+    }
 
+    private static Task<Guid> AdminIdAsync(TestAcademy academy) =>
+        academy.Factory.WithDbAsync(db => db.Users.IgnoreQueryFilters().Where(u => u.TenantId == academy.Id && u.Role == "SuperAdmin").Select(u => u.Id).FirstAsync());
+
+    [Fact]
+    public async Task AI_credits_come_from_the_plan_and_each_model_costs_what_Claude_charges()
+    {
+        var academy = await factory.NewAcademyAsync();
+        var plan = await AiPlanAsync(academy, 100, "quick,balanced");
+        Assert.Equal(100, plan["aiCreditsPerMonth"]!.GetValue<int>());
+        Assert.Equal("quick,balanced", plan["aiTiers"]!.GetValue<string>());
+        // A top-up pack needs both its credits and its price.
+        Assert.Equal(HttpStatusCode.BadRequest, (await academy.Owner.PutAsJsonAsync($"/api/platform/plans/{plan["id"]}",
+            new { code = plan["code"]!.GetValue<string>(), name = "AI plan", price = 499, interval = "Monthly", aiCreditsPerMonth = 100, aiTopUpCredits = 500 })).StatusCode);
+
+        var status = await academy.Admin.GetJsonAsync("/api/teaching/status");
+        Assert.Equal(100, status["credits"]!["monthly"]!.GetValue<int>());
+        Assert.Equal(100m, status["credits"]!["available"]!.GetValue<decimal>());
+        Assert.Equal("balanced", status["defaultTier"]!.GetValue<string>());
+        var tiers = status["tiers"]!.AsArray();
+        Assert.False(tiers.Single(t => t!["key"]!.GetValue<string>() == "best")!["allowed"]!.GetValue<bool>());
+        Assert.True(status["canManage"]!.GetValue<bool>());
+
+        // The estimate grows with the notes and with the model.
+        var small = await (await academy.Admin.PostAsJsonAsync("/api/teaching/estimate", new { chars = 6000, pdfPages = 0, photo = false })).ReadJsonAsync();
+        var pdf = await (await academy.Admin.PostAsJsonAsync("/api/teaching/estimate", new { chars = 0, pdfPages = 20, photo = false })).ReadJsonAsync();
+        Assert.True(small["quick"]!.GetValue<decimal>() < small["balanced"]!.GetValue<decimal>());
+        Assert.True(small["balanced"]!.GetValue<decimal>() < small["best"]!.GetValue<decimal>());
+        Assert.True(pdf["best"]!.GetValue<decimal>() > small["best"]!.GetValue<decimal>());
+
+        // Pricing: 1 credit is ₹1 at ₹88 a dollar. Opus 5.5: 10,000 in and 5,000 out = $0.14 = ₹12.32.
+        var catalog = new AiCatalog(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        Assert.Equal(12.32m, catalog.Credits(AiCatalog.Find("best")!, 10_000, 5_000));
+        // Haiku costs more per token past 100K input tokens.
+        Assert.True(catalog.Credits(AiCatalog.Find("quick")!, 100_001, 0) > 4 * catalog.Credits(AiCatalog.Find("quick")!, 100_000, 0));
+        Assert.Equal(0.01m, catalog.Credits(AiCatalog.Find("quick")!, 1, 1)); // never free
+
+        // A hold reserves the estimate; the charge is what Claude really used, the rest goes back.
+        var admin = await AdminIdAsync(academy);
+        var balanced = AiCatalog.Find("balanced")!;
+        var charged = await factory.AsAcademyUserAsync(academy.Id, admin, async (_, credits) =>
+        {
+            var hold = await credits.HoldAsync(balanced, 30, "Laws of Motion", default);
+            Assert.True(hold.Ok);
+            Assert.Equal(70m, (await credits.BalanceAsync(null, default)).Available);
+            return await credits.ChargeAsync(hold.HoldId!.Value, balanced, new AiUsage("claude-sonnet-5-5", 20_000, 10_000), catalog, default);
+        });
+        Assert.Equal(12.32m, charged); // Sonnet 5.5: 20,000 × $2 + 10,000 × $10 per million = $0.14
         status = await academy.Admin.GetJsonAsync("/api/teaching/status");
-        Assert.Equal(2, status["aiLimit"]!.GetValue<int>());
-        Assert.Equal(2, status["aiUsed"]!.GetValue<int>());
-        var billing = await academy.Admin.GetJsonAsync("/api/billing");
-        Assert.Equal(2, billing["usage"]!["aiConversions"]!.GetValue<int>());
-        Assert.Equal(2, billing["subscription"]!["maxAiConversionsPerMonth"]!.GetValue<int>());
+        Assert.Equal(87.7m, status["credits"]!["available"]!.GetValue<decimal>());
+        Assert.Equal(12.3m, status["credits"]!["teacherUsed"]!.GetValue<decimal>());
 
-        // Another academy's usage is its own.
+        // A failed conversion gives the whole hold back.
+        await factory.AsAcademyUserAsync(academy.Id, admin, async (_, credits) =>
+        {
+            var hold = await credits.HoldAsync(balanced, 40, "Optics", default);
+            await credits.RefundAsync(hold.HoldId!.Value, "AI did not finish", default);
+            return 0;
+        });
+        Assert.Equal(87.7m, (await academy.Admin.GetJsonAsync("/api/teaching/status"))["credits"]!["available"]!.GetValue<decimal>());
+
+        // The ledger, the billing page and the owner all see the same numbers.
+        var billing = await academy.Admin.GetJsonAsync("/api/billing");
+        Assert.Equal(12.3m, billing["aiCredits"]!["monthlyUsed"]!.GetValue<decimal>());
+        Assert.Equal(100, billing["subscription"]!["aiCreditsPerMonth"]!.GetValue<int>());
+        var owner = await academy.Owner.GetJsonAsync($"/api/platform/tenants/{academy.Id}");
+        var month = owner["ai"]!["thisMonth"]!.AsArray().Single()!;
+        Assert.Equal(1, month["conversions"]!.GetValue<int>());
+        Assert.Equal(0.14m, month["costUsd"]!.GetValue<decimal>());
+        Assert.Contains(owner["ai"]!["recent"]!.AsArray(), e => e!["kind"]!.GetValue<string>() == "Refund");
+
+        // Another academy's credits are its own.
         var other = await factory.NewAcademyAsync();
-        Assert.Equal(0, (await other.Admin.GetJsonAsync("/api/teaching/status"))["aiUsed"]!.GetValue<int>());
+        Assert.Equal(0m, (await other.Admin.GetJsonAsync("/api/teaching/status"))["credits"]!["teacherUsed"]!.GetValue<decimal>());
+    }
+
+    [Fact]
+    public async Task Teachers_converting_at_once_cannot_spend_the_same_credits()
+    {
+        var academy = await factory.NewAcademyAsync();
+        await AiPlanAsync(academy, 100, "quick,balanced,best");
+        var admin = await AdminIdAsync(academy);
+        var best = AiCatalog.Find("best")!;
+        var holds = await Task.WhenAll(Enumerable.Range(0, 6).Select(n =>
+            factory.AsAcademyUserAsync(academy.Id, admin, (_, credits) => credits.HoldAsync(best, 30, $"Chapter {n}", default))));
+        Assert.Equal(3, holds.Count(h => h.Ok));
+        Assert.All(holds.Where(h => !h.Ok), h => Assert.Equal(AiCreditService.LowCode, h.Code));
+    }
+
+    [Fact]
+    public async Task The_last_conversion_may_go_over_and_the_rest_comes_off_next_month()
+    {
+        var academy = await factory.NewAcademyAsync();
+        await AiPlanAsync(academy, 50, "quick,balanced,best", topUpCredits: 200, topUpPrice: 199);
+        var admin = await AdminIdAsync(academy);
+        var catalog = new AiCatalog(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        var best = AiCatalog.Find("best")!;
+
+        // The estimate (45) fits the 50 left, but the chapter turns out longer: it finishes, and 50 + debt is used.
+        await factory.AsAcademyUserAsync(academy.Id, admin, async (_, credits) =>
+        {
+            var hold = await credits.HoldAsync(best, 45, "Long chapter", default);
+            Assert.True(hold.Ok);
+            return await credits.ChargeAsync(hold.HoldId!.Value, best, new AiUsage("claude-opus-5-5", 100_000, 16_000), catalog, default);
+        });
+        var status = await academy.Admin.GetJsonAsync("/api/teaching/status");
+        var debt = status["credits"]!["debt"]!.GetValue<decimal>();
+        Assert.True(debt > 0);
+        Assert.True(status["credits"]!["available"]!.GetValue<decimal>() < 0);
+        // Admins were warned once.
+        Assert.Equal(1, await factory.WithDbAsync(db => db.EmailMessages.IgnoreQueryFilters().CountAsync(m => m.TenantId == academy.Id && m.Category == "AiCredits")));
+
+        // Nothing more can be held; the teacher is told what is left and offered the free rules (UseAi = false still works).
+        var refused = await factory.AsAcademyUserAsync(academy.Id, admin, (_, credits) => credits.HoldAsync(AiCatalog.Find("quick")!, 0.5m, "More", default));
+        Assert.False(refused.Ok);
+        Assert.Contains("used all", refused.Message);
+        var rules = await academy.Admin.PostAsJsonAsync("/api/teaching/decks", new { title = "Free", subject = "Physics", notes = PhysicsNotes, useAi = false });
+        Assert.Equal(HttpStatusCode.OK, rules.StatusCode);
+
+        // A new month: last month's use is gone, the debt comes off the new allowance.
+        await factory.WithDbAsync(async db =>
+        {
+            var account = await db.AiCreditAccounts.IgnoreQueryFilters().SingleAsync(a => a.TenantId == academy.Id);
+            account.MonthStartUtc = account.MonthStartUtc.AddMonths(-1);
+            return await db.SaveChangesAsync();
+        });
+        status = await academy.Admin.GetJsonAsync("/api/teaching/status");
+        Assert.Equal(0m, status["credits"]!["debt"]!.GetValue<decimal>());
+        Assert.Equal(decimal.Round(debt, 1), status["credits"]!["monthlyUsed"]!.GetValue<decimal>());
+        Assert.Equal(decimal.Round(50 - debt, 1), status["credits"]!["available"]!.GetValue<decimal>());
+    }
+
+    [Fact]
+    public async Task Academies_buy_top_ups_owners_grant_credits_and_admins_cap_each_teacher()
+    {
+        var academy = await factory.NewAcademyAsync();
+        await AiPlanAsync(academy, 0, "quick", topUpCredits: 200, topUpPrice: 199);
+        // A plan without monthly AI: no AI at all until credits are bought.
+        Assert.Equal(0m, (await academy.Admin.GetJsonAsync("/api/teaching/status"))["credits"]!["available"]!.GetValue<decimal>());
+
+        // Buying a pack raises one invoice (a second click returns the same one); paying it adds the credits.
+        var bought = await (await academy.Admin.PostAsync("/api/billing/ai-credits", null)).ReadJsonAsync();
+        var again = await (await academy.Admin.PostAsync("/api/billing/ai-credits", null)).ReadJsonAsync();
+        Assert.Equal(bought["id"]!.GetValue<Guid>(), again["id"]!.GetValue<Guid>());
+        var invoice = (await academy.Admin.GetJsonAsync("/api/billing"))["invoices"]!.AsArray().Single(i => i!["aiCredits"] is not null)!;
+        Assert.Equal(199m, invoice["amount"]!.GetValue<decimal>());
+        Assert.Equal(HttpStatusCode.OK, (await academy.Owner.PostAsJsonAsync($"/api/platform/invoices/{bought["id"]}/mark-paid", new { method = "Bank Transfer" })).StatusCode);
+        var billing = await academy.Admin.GetJsonAsync("/api/billing");
+        Assert.Equal(200m, billing["aiCredits"]!["topUp"]!.GetValue<decimal>());
+        // Paying for credits does not move the plan's period.
+        Assert.Equal(billing["subscription"]!["currentPeriodEnd"]!.GetValue<string>(),
+            (await academy.Owner.GetJsonAsync($"/api/platform/tenants/{academy.Id}"))["subscription"]!["currentPeriodEnd"]!.GetValue<string>());
+
+        // The owner gives 50 more.
+        Assert.Equal(HttpStatusCode.OK, (await academy.Owner.PostAsJsonAsync($"/api/platform/tenants/{academy.Id}/ai-credits", new { credits = 50, note = "Welcome gift" })).StatusCode);
+        Assert.Equal(250m, (await academy.Admin.GetJsonAsync("/api/teaching/status"))["credits"]!["available"]!.GetValue<decimal>());
+        Assert.Equal(HttpStatusCode.BadRequest, (await academy.Owner.PostAsJsonAsync($"/api/platform/tenants/{academy.Id}/ai-credits", new { credits = 0 })).StatusCode);
+
+        // Admins cap each teacher at 20 a month and pick the model teachers start with.
+        Assert.Equal(HttpStatusCode.BadRequest, (await academy.Admin.PutAsJsonAsync("/api/teaching/ai-settings", new { defaultTier = "huge" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await academy.Admin.PutAsJsonAsync("/api/teaching/ai-settings", new { defaultTier = "quick", teacherMonthlyCap = 20 })).StatusCode);
+        var status = await academy.Admin.GetJsonAsync("/api/teaching/status");
+        Assert.Equal(20, status["credits"]!["teacherCap"]!.GetValue<int>());
+        Assert.Equal("quick", status["defaultTier"]!.GetValue<string>());
+        var admin = await AdminIdAsync(academy);
+        var capped = await factory.AsAcademyUserAsync(academy.Id, admin, (_, credits) => credits.HoldAsync(AiCatalog.Find("quick")!, 25, "Big", default));
+        Assert.Equal(AiCreditService.CapCode, capped.Code);
+
+        // Staff outside Teaching Studio cannot change the AI settings.
+        var staff = await academy.NewUserAsync("Staff");
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync("/api/teaching/ai-settings", new { defaultTier = "best" })).StatusCode);
     }
 
     [Fact]
@@ -249,6 +397,79 @@ public sealed class TeachingStudioTests(AppFactory factory)
         await academy.Admin.PutAsJsonAsync($"/api/teaching/decks/{id}/publish", new { courseIds = new[] { class11 }, shareAnswers = false });
         Assert.Equal(HttpStatusCode.OK, (await academy.Admin.DeleteAsync($"/api/teaching/decks/{id}")).StatusCode);
         Assert.Empty((await ashaPortal.GetJsonAsync("/api/me/student/notes")).AsArray());
+    }
+
+    [Fact]
+    public async Task A_class_keeps_the_teachers_writing_and_students_see_it_only_once_shared()
+    {
+        var academy = await factory.NewAcademyAsync();
+        var class11 = await academy.NewCourseAsync("Class 11");
+        var asha = await academy.NewStudentAsync(class11, 10000, "Asha Rao");
+        var email = $"asha-{Guid.NewGuid():N}@{academy.Code}.test";
+        Assert.Equal(HttpStatusCode.Created, (await academy.Admin.PostAsJsonAsync($"/api/students/{asha}/login", new { email, password = "pass1" })).StatusCode);
+        var portal = factory.NewBrowser();
+        await portal.LoginAsync(academy.Code, email, "pass1");
+
+        var id = await NewDeckAsync(academy);
+        var session = await (await academy.Admin.PostAsJsonAsync($"/api/teaching/decks/{id}/sessions", new { })).ReadJsonAsync();
+        var sid = session["id"]!.GetValue<Guid>();
+        Assert.False(session["shared"]!.GetValue<bool>());
+        var url = $"/api/teaching/decks/{id}/sessions/{sid}";
+
+        // Writing is saved slide by slide (0 is the cover); points are rounded and kept on the slide, odd values cleaned.
+        var stroke = new { tool = "pen", color = "#FFFFFF", size = 0.0028, points = new[] { 0.123456, 0.5, 0.2, 1.9, 0.3 } };
+        var saved = await (await academy.Admin.PutAsJsonAsync($"{url}/ink/2", new { strokes = new object[] { stroke, new { tool = "laser", color = "red", size = 9, points = new[] { 0.1, 0.1 } } } })).ReadJsonAsync();
+        Assert.Equal(1, saved["inkSlides"]!.GetValue<int>());
+        await academy.Admin.PutAsJsonAsync($"{url}/ink/0", new { strokes = new[] { stroke } });
+        var full = await academy.Admin.GetJsonAsync(url);
+        Assert.Equal(2, full["session"]!["inkSlides"]!.GetValue<int>());
+        var ink = full["ink"]!["2"]!.AsArray();
+        Assert.Equal(2, ink.Count);
+        Assert.Equal(new[] { 0.1235, 0.5, 0.2, 1.05 }, ink[0]!["points"]!.AsArray().Select(p => p!.GetValue<double>()));
+        Assert.Equal("#ffffff", ink[0]!["color"]!.GetValue<string>());
+        Assert.Equal("pen", ink[1]!["tool"]!.GetValue<string>());
+        Assert.Equal(0.08, ink[1]!["size"]!.GetValue<double>());
+        Assert.Equal(HttpStatusCode.BadRequest, (await academy.Admin.PutAsJsonAsync($"{url}/ink/999", new { strokes = new[] { stroke } })).StatusCode);
+
+        // The class keeps the slides as they were taught, even after the deck is edited.
+        var deck = await academy.Admin.GetJsonAsync($"/api/teaching/decks/{id}");
+        await academy.Admin.PutAsJsonAsync($"/api/teaching/decks/{id}", new
+        {
+            title = "Renamed", subject = "Physics", className = "", pattern = "SOLVE", accent = "#f3c86b", theme = "Dark",
+            slides = new[] { new { type = "question", question = "Only one now", answer = "", space = "medium" } }
+        });
+        full = await academy.Admin.GetJsonAsync(url);
+        Assert.Equal(deck["title"]!.GetValue<string>(), full["deck"]!["title"]!.GetValue<string>());
+        Assert.Equal(deck["slides"]!.AsArray().Count, full["deck"]!["slides"]!.AsArray().Count);
+
+        // An empty slide is removed.
+        Assert.Equal(1, (await (await academy.Admin.PutAsJsonAsync($"{url}/ink/0", new { strokes = Array.Empty<object>() })).ReadJsonAsync())["inkSlides"]!.GetValue<int>());
+
+        // Students see nothing until the deck is published and the class shared; answers stay private unless shared.
+        await academy.Admin.PutAsJsonAsync($"/api/teaching/decks/{id}/publish", new { courseIds = new[] { class11 }, shareAnswers = false });
+        Assert.Empty((await portal.GetJsonAsync($"/api/me/student/notes/{id}"))["classes"]!.AsArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await portal.GetAsync($"/api/me/student/notes/{id}/classes/{sid}")).StatusCode);
+        Assert.True((await (await academy.Admin.PutAsJsonAsync(url, new { title = "Batch A", shared = true })).ReadJsonAsync())["shared"]!.GetValue<bool>());
+        var classes = (await portal.GetJsonAsync($"/api/me/student/notes/{id}"))["classes"]!.AsArray();
+        Assert.Equal("Batch A", Assert.Single(classes)!["title"]!.GetValue<string>());
+        var seen = await portal.GetJsonAsync($"/api/me/student/notes/{id}/classes/{sid}");
+        Assert.Equal(2, seen["ink"]!["2"]!.AsArray().Count);
+        Assert.All(seen["deck"]!["slides"]!.AsArray(), s => Assert.Equal("", s!["answer"]!.GetValue<string>()));
+        Assert.Contains(full["deck"]!["slides"]!.AsArray(), s => s!["answer"]!.GetValue<string>() != ""); // the teacher's copy keeps them
+        // Students cannot write.
+        Assert.Equal(HttpStatusCode.Forbidden, (await portal.PutAsJsonAsync($"{url}/ink/1", new { strokes = new[] { stroke } })).StatusCode);
+
+        // Another academy cannot reach the class.
+        var other = await factory.NewAcademyAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await other.Admin.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.Admin.PutAsJsonAsync($"{url}/ink/1", new { strokes = new[] { stroke } })).StatusCode);
+
+        // Deleting the class, or the deck, removes the writing.
+        var second = (await (await academy.Admin.PostAsJsonAsync($"/api/teaching/decks/{id}/sessions", new { })).ReadJsonAsync())["id"]!.GetValue<Guid>();
+        Assert.Equal(HttpStatusCode.OK, (await academy.Admin.DeleteAsync(url)).StatusCode);
+        Assert.Single((await academy.Admin.GetJsonAsync($"/api/teaching/decks/{id}/sessions")).AsArray());
+        Assert.Equal(HttpStatusCode.OK, (await academy.Admin.DeleteAsync($"/api/teaching/decks/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await academy.Admin.GetAsync($"/api/teaching/decks/{id}/sessions/{second}")).StatusCode);
     }
 
     [Fact]

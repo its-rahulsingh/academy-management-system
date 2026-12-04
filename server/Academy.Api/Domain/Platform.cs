@@ -53,6 +53,11 @@ public sealed class Tenant : Entity
     public string EmailSenderName { get; set; } = "";
     /// <summary>Where replies to the academy's emails go, usually its office inbox. Empty means no reply address.</summary>
     public string ReplyToEmail { get; set; } = "";
+
+    /// <summary>The AI model Teaching Studio starts with: quick, balanced or best.</summary>
+    public string AiDefaultTier { get; set; } = "balanced";
+    /// <summary>Most AI credits one teacher may use in a month. Null: no cap beyond the academy's balance.</summary>
+    public int? AiTeacherMonthlyCap { get; set; }
 }
 
 /// <summary>
@@ -104,10 +109,16 @@ public sealed class Plan : Entity
     public int? MaxFaculty { get; set; }
     /// <summary>Fee receipts emailed to students per calendar month. Null means unlimited.</summary>
     public int? MaxReceiptEmailsPerMonth { get; set; }
-    /// <summary>AI conversions of notes into slides in Teaching Studio per calendar month. Null means unlimited; 0 means none.</summary>
-    public int? MaxAiConversionsPerMonth { get; set; }
-    /// <summary>The academy's own logo is shown and the "Powered by Ojas" credit is hidden.</summary>
-    public bool CustomBranding { get; set; } = true;
+    /// <summary>
+    /// AI credits a calendar month for Teaching Studio (1 credit is ₹1 of real AI cost). Null means unlimited; 0 means no AI.
+    /// </summary>
+    public int? AiCreditsPerMonth { get; set; }
+    /// <summary>The AI models teachers may pick, comma separated: quick, balanced, best.</summary>
+    public string AiTiers { get; set; } = "quick,balanced,best";
+    /// <summary>Credits in one top-up pack the academy can buy. 0 means top-ups are not sold on this plan.</summary>
+    public int AiTopUpCredits { get; set; }
+    /// <summary>Price of one top-up pack.</summary>
+    public decimal AiTopUpPrice { get; set; }
     public bool IsActive { get; set; } = true;
     /// <summary>Listed in the pricing section of the public website (when also active).</summary>
     public bool ShowOnWebsite { get; set; } = true;
@@ -175,4 +186,6 @@ public sealed class SubscriptionInvoice : Entity, ITenantOwned
     public string? ProviderOrderId { get; set; }
     public string? ProviderPaymentId { get; set; }
     public string Notes { get; set; } = "";
+    /// <summary>Set on an invoice for AI credits: paying it adds these credits instead of extending the plan.</summary>
+    public int? AiCredits { get; set; }
 }

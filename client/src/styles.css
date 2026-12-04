@@ -25,6 +25,13 @@ h1, h2, h3 { letter-spacing: -.04em; }
 .nav-item:hover { background: #f5f4ff; color: #5147df; }
 .nav-item.active { color: #5147df; background: #efedff; }
 .nav-ico { font-size: 17px; width: 19px; text-align: center; }
+.nav-parent { border: 0; background: transparent; cursor: pointer; font-family: inherit; }
+.nav-parent .nav-label { flex: 1; }
+.nav-caret { font-size: 15px; line-height: 1; color: #b2b7c6; transition: transform .15s ease; }
+.nav-group.open .nav-caret { transform: rotate(90deg); }
+.nav-group.has-active > .nav-parent { color: #5147df; }
+.nav-children { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 4px 21px; padding-left: 10px; border-left: 1px solid #eceefa; }
+.nav-child { padding: 8px 10px; font-size: 12px; }
 .sidebar-foot { flex-shrink: 0; margin-top: auto; padding: 16px 12px; border-top: 1px solid #eff0f5; }
 .user-chip { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .user-chip strong { font-size: 11px; display: block; }
@@ -172,6 +179,10 @@ td small { display: block; font-size: 9px; color: #a9acbc; margin-top: 4px; }
   .sidebar nav { display: flex; overflow-x: auto; overflow-y: hidden; flex-direction: row; flex: none; padding: 7px; gap: 2px; }
   .nav-item { width: auto; flex-shrink: 0; padding: 8px; font-size: 10px; white-space: nowrap; gap: 4px; }
   .nav-ico { font-size: 12px; width: auto; }
+  .nav-group { display: flex; flex-shrink: 0; align-items: center; }
+  .nav-parent .nav-label { flex: none; }
+  .nav-children { flex-direction: row; margin: 0 4px 0 0; padding-left: 4px; border-left: 2px solid #dcd9ff; gap: 2px; }
+  .nav-child { padding: 8px; font-size: 10px; }
   .mobile-top { display: flex; align-items: center; padding: 10px 15px; background: white; gap: 8px; font-size: 12px; }
   .mobile-top .brand-mark { height: 24px; width: 24px; font-size: 13px; }
   .mobile-top button { margin-left: auto; font-size: 10px; color: #8f95a6; }
@@ -272,6 +283,7 @@ table.compact td { padding: 10px 8px; }
 .modal.modal-wide { max-width: 760px; }
 .section-title { font-size: 12px; font-weight: 800; margin: 22px 0 4px; color: #3f4259; letter-spacing: 0; }
 .mini-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.mini-stats.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .mini-stats div { background: #f8f8ff; border-radius: 7px; padding: 12px; }
 .mini-stats small { display: block; font-size: 9px; font-weight: 800; color: #a4a9bb; }
 .mini-stats b { display: block; font-size: 16px; margin-top: 8px; }
@@ -317,7 +329,7 @@ td.spark span { display: block; height: 8px; min-width: 2px; border-radius: 4px;
 .receipt footer { display: flex; justify-content: space-between; gap: 16px; margin-top: 40px; font-size: 11px; color: #6b7086; text-align: left; padding: 0; }
 
 @media (max-width: 700px) {
-  .mini-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mini-stats, .mini-stats.five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dashboard-grid.even { grid-template-columns: 1fr; }
   .receipt { padding: 18px; }
 }
@@ -447,6 +459,8 @@ label.subject-chip small { font-size: 10px; color: #a0a4b4; font-weight: 500; }
 .teacher-menu button { display: block; width: 100%; text-align: left; padding: 10px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #4b5068; }
 .teacher-menu button:hover { background: #f5f4ff; }
 .teacher-page { max-width: 1120px; margin: 0 auto; padding: 22px 16px 110px; }
+.portal-foot { font-size: 10px; text-align: center; padding: 28px 0 0; color: #b0b3c3; }
+.receipt .powered { text-align: center; font-size: 10px; color: #9aa0b4; margin: 22px 0 0; }
 .teacher-hero { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 26px 28px; border-radius: 18px; color: white; overflow: hidden;
   background: radial-gradient(circle at 85% 30%, #7b6ff2 0, transparent 42%), linear-gradient(120deg, #1f1d45 0%, #2f2a6e 55%, #4a3fc4 100%); margin-bottom: 16px; }
 .teacher-hero .kicker { font-size: 10px; font-weight: 800; letter-spacing: 1.6px; opacity: .75; margin-bottom: 8px; }

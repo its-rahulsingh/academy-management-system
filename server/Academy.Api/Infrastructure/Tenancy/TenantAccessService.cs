@@ -34,7 +34,6 @@ public sealed record TenantAccess(
     int? LogoVersion,
     int? MaxFaculty = null,
     int? MaxReceiptEmailsPerMonth = null,
-    bool CustomBranding = true,
     bool Free = false);
 
 public static class TenantAccessRules
@@ -91,7 +90,7 @@ public sealed class TenantAccessService(AcademyDbContext db, IMemoryCache cache,
                     .Select(s => new
                     {
                         s.Status, s.CurrentPeriodEnd, s.Price, PlanName = s.Plan.Name, s.Plan.MaxStudents, s.Plan.MaxUsers,
-                        s.Plan.MaxFaculty, s.Plan.MaxReceiptEmailsPerMonth, s.Plan.CustomBranding
+                        s.Plan.MaxFaculty, s.Plan.MaxReceiptEmailsPerMonth
                     })
                     .FirstOrDefault()
             })
@@ -109,12 +108,10 @@ public sealed class TenantAccessService(AcademyDbContext db, IMemoryCache cache,
             : inGrace ? "PastDue"
             : row.Subscription.Status.ToString();
 
-        // On a plan without custom branding the logo is hidden everywhere it would be shown; the stored file is kept.
-        var branding = row.Subscription?.CustomBranding ?? true;
         return new TenantAccess(allowed, status, reason, row.Name, row.Code, row.Subscription?.PlanName,
             row.Subscription?.CurrentPeriodEnd, inGrace, row.Subscription?.MaxStudents, row.Subscription?.MaxUsers,
-            row.Tagline, branding ? row.LogoVersion : null,
-            row.Subscription?.MaxFaculty, row.Subscription?.MaxReceiptEmailsPerMonth, branding, row.Subscription is { Price: <= 0 });
+            row.Tagline, row.LogoVersion,
+            row.Subscription?.MaxFaculty, row.Subscription?.MaxReceiptEmailsPerMonth, row.Subscription is { Price: <= 0 });
     }
 
     private static string CacheKey(Guid tenantId) => $"tenant-access:{tenantId}";

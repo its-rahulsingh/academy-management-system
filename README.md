@@ -16,8 +16,8 @@ Stack: Angular 21 · ASP.NET Core 10 · PostgreSQL · one Docker container (Rend
 | Super Admin | One academy | Everything in the academy, including the subscription, academic years, logo/tagline, the daily activity report and other Super Admins. |
 | Admin | One academy | Everything except the subscription, academic years, logo/tagline and the daily activity report. Cannot manage Super Admins. |
 | Accountant | One academy | Fees, refunds, discounts, expenses, payouts, faculty teaching time, reports. |
-| Staff | One academy | Students, online admissions, fee collection, test marks. Sees no expenses, payouts or totals. |
-| Faculty | One faculty member | Their own portal only: clocks in and out of classes, sees their own sessions and pay. Created from the Faculty screen. |
+| Staff | One academy | Students, online admissions, fee collection, test marks, classes and student attendance. Sees no expenses, payouts or totals. |
+| Faculty | One faculty member | Their own portal only: clocks in and out of classes, takes the roll for their own lectures, sees their own sessions and pay. Created from the Faculty screen. |
 | Student | One student | Their own portal only: fees, receipts, subjects and test results. Created from the student record. |
 
 Faculty and student logins do not count towards the plan's user limit. Every new login is emailed its sign-in details and
@@ -39,7 +39,9 @@ Money entries are never edited or deleted. A mistake is **voided** with a reason
 
 The Super Admin (**Academy profile**) or the owner (academy page in the console) uploads a logo and sets a tagline.
 The logo appears beside the academy name for every user, on the browser tab, on the sign-in page once the academy code
-is typed, and on the admission form. Images are resized in the browser and stored in the database (Render's disk is not
+is typed, on the admission form and on every Teaching Studio slide (screen, PowerPoint and PDF). Every plan, including
+Free, shows the academy's own logo. **"Powered by Ojas"** appears in the app and portal footers, on the admission form,
+receipts, report cards, emails and slides. Images are resized in the browser and stored in the database (Render's disk is not
 persistent); only PNG, JPEG and WebP are accepted, checked from the file's own bytes.
 
 ### Online admissions
@@ -98,6 +100,54 @@ when it ends; the server's clock gives the minutes, and a live timer runs for th
 - **Faculty → Attendance** shows each faculty member's days present, classes and time for a month, with an Excel download.
 - The portal also has the month's figures, sessions by month (All / Waiting / Approved / Paid), and **My payments**.
   Payouts are not tied to sessions, so a session shows as *Paid* once payouts cover it, oldest first.
+
+### Classes and student attendance
+
+Every class taught is a **lecture**: who taught it, the subject, the courses (batches) in the room, what was taught, the
+presentation shown and who attended. It connects the faculty clock, Teaching Studio and student attendance.
+
+- **Clocking in starts the lecture.** The clock-in dialog asks which courses are in the class (several can be picked for a
+  combined batch; last time's choice is remembered). Clocking out ends it, and the topic typed at clock-out is the lecture's topic.
+  A clock under a minute is discarded together with its lecture.
+- **Taking the roll.** While clocked in the teacher's phone shows *Take attendance*. Everyone starts as present (students on
+  approved leave as E, *on leave*), so the teacher taps only the absent (A) or late (L) students; the class list is the active students of the courses in that date's academic
+  year. Lectures from the last 7 days without a roll are listed on the portal. A teacher can only open their own lectures, and
+  only for 7 days; after that the office corrects them.
+- **Presentation and slides covered.** A deck presented while the teacher is clocked in is linked to the lecture, with how far
+  the class got (the furthest slide shown, e.g. *slides 1–14 of 20*) and any saved writing. Opening another deck replaces it.
+- **Classes → Day view** (`/app/lectures`, Super Admin, Admin and Staff): the day's lectures as a timeline (time, teacher,
+  subject, courses, topic, chapters, homework, presentation, present/late/absent with names, and *on time* or *N min late*
+  against the timetable), timetabled classes not held, students absent that day and the lectures they missed, courses that had
+  no lecture, and the number of rolls not taken. On a holiday nothing is expected. Any earlier day can be opened, and
+  **⤓ Excel** downloads the lectures and the full attendance list.
+- **Chapters and homework at clock-out.** The clock-out dialog lists the syllabus chapters of the lecture's courses (and subject)
+  to tick, and has a homework box. The office can change both with *Edit* on the day view. Students see the last two weeks'
+  homework of their course in their portal.
+- **Recording from the office.** For a teacher without a portal login, or a class nobody clocked in for, the office records the
+  lecture (date, times, teacher, subject, courses, topic) and takes the roll. These do not change teaching time or pay, which
+  still come from clock-ins. Only office-recorded lectures can be deleted; a clock-in lecture is rejected on the Faculty screen.
+- **Absent 3+ days in a row.** The day view lists students absent that day who were absent on each of their last three or more
+  days with a roll (a day counts as absent only if they missed every lecture they were marked in), with their phone number.
+- **Students and report cards.** The student portal shows the attendance %, per subject when there are several, and the
+  latest lectures with present/late/absent and the topic. The report card has an attendance column and a per-subject table.
+  Only lectures with a roll count.
+- **Timetable** (Classes → Timetable): each course's weekly classes (day, time, subject, teacher), with clash checks for the
+  course and the teacher, and *same time Monday to Saturday*. At clock-in the teacher's current timetable class (from 20 minutes
+  before it) picks the courses and subject. A class counts as held when a lecture with its course started between half an hour
+  before it and its end; a late start is more than 5 minutes after it.
+- **Syllabus** (Classes → Syllabus): chapters per course and subject, added one per line, reordered and renamed. A chapter is
+  done once a lecture covered it, or when ticked by hand. Students see the progress per subject.
+- **Leave and holidays** (Classes → Leave & holidays): students ask for leave from their portal (up to 5 waiting); the office
+  approves or rejects it, or records approved leave directly. Approved leave turns that student's absences on those days into
+  *on leave* (E), which does not count either way; deleting it turns them back. Holidays are days with no classes expected
+  (the day view, register and insights leave them out). Students see the coming holidays.
+- **Register** (Classes → Register): a course's month as students × days, like the paper register: P, L, A, E (on leave),
+  H (holiday), or e.g. *2/3* for a day with several lectures; attended/lectures and % per student. Excel and print.
+- **Insights** (Classes → Insights, last 4 weeks to 6 months): attendance week by week, by course and by subject (lowest
+  first), each teacher's lectures, time, timetabled classes held, late starts and rolls taken, and the students below 75%
+  (with at least 4 lectures marked) with their phone numbers, to follow up.
+- No emails are sent for absences.
+- Clock-ins from before this feature were turned into lectures (without courses or a roll) so earlier days show their classes.
 
 ### Student portal
 
@@ -174,21 +224,43 @@ presentation in the style used by coaching institutes: one question per slide, w
    goes into the **presenter notes**, so the class sees only the question.
 
 **Converting.** With an Anthropic API key (`Anthropic__ApiKey`, or `ANTHROPIC_API_KEY`) the notes are converted by
-Claude (`Teaching__AiModel`, default `claude-opus-5-5`), which handles any notes, PDFs and photos of notes, writes
-formulas in Unicode (x², H₂SO₄) and keeps Hindi as Hindi. Without a key, over the allowance, or if the AI fails,
-built-in rules convert notes written the usual way (numbered lines, "Q1", "Example", options a–d, "Ans:" /
-"Solution:"); PDFs and photos then need AI. Decks are private to the teacher who made them; Super Admins and Admins see
-all of the academy's decks.
+Claude, which handles any notes, PDFs and photos of notes, writes formulas in Unicode (x², H₂SO₄) and keeps Hindi as
+Hindi. The teacher picks the model: **Quick** (Claude Haiku 5.5), **Balanced** (Claude Sonnet 5.5) or **Best** (Claude
+Opus 5.5); `Teaching__Models__quick|balanced|best` swaps the model behind a choice. Without a key, without credits, or
+if the AI fails, built-in rules convert notes written the usual way (numbered lines, "Q1", "Example", options a–d,
+"Ans:" / "Solution:"); PDFs and photos then need AI. Decks are private to the teacher who made them; Super Admins and
+Admins see all of the academy's decks.
 
-**AI allowance by plan.** Each plan sets **AI slide conversions a month** (Plans screen: blank is unlimited, 0 is rules
-only). The count runs per calendar month in India time, is kept apart from the decks (deleting or duplicating a deck
-neither gives back nor uses a conversion), and shows on the academy's Billing page and in the studio. An academy without
-a subscription falls back to `Teaching__MonthlyAiConversions` (default 60). Existing plans were set to 60, the free plan
-to 10.
+**AI credits.** AI use is paid for in credits: **1 credit is ₹1 of real AI cost**, worked out from the tokens Claude
+reports for each conversion at Anthropic's price for the model and `Teaching__InrPerUsd` (default 88). So a cheaper
+model uses fewer credits for the same chapter.
+
+- *Plans* set **AI credits a month** (blank unlimited, 0 no AI), which **models** teachers may pick, and an optional
+  **top-up pack** (credits and price). Monthly credits start again on the 1st (India time); bought credits roll over.
+  An academy without a subscription falls back to `Teaching__MonthlyAiCredits` (default 1,000). The old "conversions a
+  month" limits were converted at 22 credits a conversion (60 became 1,320).
+- *Before converting* the studio shows about how many credits each model will use for the notes on screen.
+- *While converting* the estimate is **held** under a row lock, so teachers converting at the same moment cannot spend
+  the same credits. When Claude answers, the hold is closed and the academy is charged what was actually used; if the
+  AI fails, the whole hold is given back and the built-in rules make the slides.
+- *When credits run short* a conversion whose estimate does not fit is refused with choices: a cheaper model that fits,
+  the built-in rules (free), or more credits (and a tip to split very large notes). A conversion that did fit its
+  estimate is always allowed to finish; if it cost a little more than was left, the difference comes off next month.
+- *Warnings and caps:* Super Admins are emailed once a month when less than a fifth of the month's credits is left, and
+  the studio shows a banner. Super Admins and Admins set the model teachers start with and an optional monthly limit
+  per teacher (**AI settings** in the studio).
+- *Buying and giving:* the Billing page raises an invoice for a top-up pack (paid online or recorded by the owner, like
+  any invoice); paying it adds the credits. The owner can also give credits from the academy's page, which shows the
+  month's real AI cost in dollars by model and the recent ledger. Every hold, charge, refund, top-up and gift is a
+  ledger line (`ai_credit_entries`) that is never edited.
 
 **Presenting live.** **▶ Present** opens the deck full screen (`/present/{id}`) for the classroom screen or smart board:
-- a pen in five colours, a highlighter, an eraser, undo and clear; ink is kept per slide while presenting, not saved;
-  with a stylus, touches of the palm are ignored;
+- a pen in five colours, a highlighter, an eraser, undo and clear; with a stylus, touches of the palm are ignored;
+- **the writing is saved as the class goes.** The first stroke starts a *class* (`teaching_sessions`, holding a copy of
+  the slides as presented); each slide's writing is saved about 1.5 seconds after the pen lifts
+  (`teaching_session_inks`, one row per slide, points as fractions of the slide), and once more on leaving or closing
+  the tab. A reload or a crash continues the same class (`?session=` in the address). Writing on blank board slides is
+  kept the same way;
 - arrow keys, Page Up/Down (presentation clickers) and Space move the slides; B blanks the screen; F is full screen;
 - **📱 Phone remote:** a QR code opens `/remote/{id}` on the teacher's phone (signed in as themselves). The phone shows
   the slide on the board, its **private answer** and the next slide, with big Back / Next buttons (or swipe), Blank board
@@ -199,6 +271,17 @@ to 10.
 the answers. Students of those courses find it under **Notes** in their portal: every slide, the answers if shared, and
 a download. They always see the latest saved version; the teacher's source notes are never sent. Unticking every course
 makes it private again.
+
+**Classes taught.** Under the editor, **Classes taught** lists each class with how many slides have writing. The teacher
+can **View** it, **Continue** it on the board, download it as a **PDF**, or **Share with students** (off by default;
+the deck must be published first). Students then pick the class above the slides on their Notes page and see the slides
+exactly as taught, with the teacher's writing on them; answers follow the deck's "Students can see the answers" setting.
+A class keeps its own copy of the slides, so editing the deck later never moves the writing.
+
+**PDF download.** Teachers (deck, or a class with its writing) and students (slides, or a shared class) can download a
+PDF. It is made in the browser: each slide is laid out off-screen by the same component the screen uses and painted to a
+picture, the writing is drawn on top, and the pages are written into a PDF without any library. Answers are added as
+pages at the end for the teacher, and for students when the teacher shares them.
 
 ### Owner analytics
 

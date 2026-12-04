@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AcademicYearService } from '../../core/academic-year.service';
 import { Notify, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
@@ -8,35 +8,77 @@ import { UI, initials } from '../../shared/ui';
 
 interface NavItem {
   label: string;
-  icon: string;
+  icon?: string;
   link: string;
   permission?: string;
   exact?: boolean;
 }
 
-const ACADEMY_NAV: NavItem[] = [
+/** A parent menu: opens to show its pages. */
+interface NavGroup {
+  label: string;
+  icon: string;
+  children: NavItem[];
+}
+
+type NavEntry = NavItem | NavGroup;
+
+const isGroup = (entry: NavEntry): entry is NavGroup => 'children' in entry;
+
+const ACADEMY_NAV: NavEntry[] = [
   { label: 'Dashboard', icon: '▦', link: '/app/dashboard' },
-  { label: 'Students', icon: '♙', link: '/app/students', permission: Permission.StudentsRead },
-  { label: 'Admissions', icon: '✎', link: '/app/admissions', permission: Permission.AdmissionsManage },
-  { label: 'Courses', icon: '▤', link: '/app/courses', permission: Permission.CoursesRead },
-  { label: 'Subjects', icon: '❖', link: '/app/subjects', permission: Permission.CoursesRead },
-  { label: 'Faculty', icon: '♧', link: '/app/faculty', permission: Permission.FacultyRead },
-  { label: 'Class check-in', icon: '◉', link: '/app/attendance', permission: Permission.AttendanceManage },
-  { label: 'Payments', icon: '▣', link: '/app/payments', permission: Permission.PaymentsRead },
-  { label: 'Expenses', icon: '▥', link: '/app/expenses', permission: Permission.ExpensesRead },
-  { label: 'Tests', icon: '☑', link: '/app/tests', permission: Permission.TestsRead },
-  { label: 'Teaching studio', icon: '◧', link: '/app/teaching', permission: Permission.TeachingStudio },
-  { label: 'Reports', icon: '◔', link: '/app/reports', permission: Permission.ReportsRead },
-  { label: 'Daily report', icon: '◑', link: '/app/daily-report', permission: Permission.ReportsActivity },
-  { label: 'Users', icon: '⚙', link: '/app/users', permission: Permission.UsersManage },
-  { label: 'Activity log', icon: '☰', link: '/app/audit', permission: Permission.AuditRead },
-  { label: 'Academic years', icon: '◷', link: '/app/academic-years', permission: Permission.YearsManage },
-  { label: 'Academy profile', icon: '◎', link: '/app/profile', permission: Permission.BrandingManage },
+  {
+    label: 'Students', icon: '♙', children: [
+      { label: 'All students', link: '/app/students', permission: Permission.StudentsRead },
+      { label: 'Admissions', link: '/app/admissions', permission: Permission.AdmissionsManage },
+      { label: 'Tests & report cards', link: '/app/tests', permission: Permission.TestsRead },
+    ],
+  },
+  {
+    label: 'Academics', icon: '▤', children: [
+      { label: 'Courses', link: '/app/courses', permission: Permission.CoursesRead },
+      { label: 'Subjects', link: '/app/subjects', permission: Permission.CoursesRead },
+      { label: 'Timetable', link: '/app/lectures/timetable', permission: Permission.LecturesManage },
+      { label: 'Syllabus', link: '/app/lectures/syllabus', permission: Permission.LecturesManage },
+      { label: 'Teaching studio', link: '/app/teaching', permission: Permission.TeachingStudio },
+    ],
+  },
+  {
+    label: 'Attendance', icon: '◷', children: [
+      { label: 'Day view', link: '/app/lectures', permission: Permission.LecturesManage, exact: true },
+      { label: 'Register', link: '/app/lectures/register', permission: Permission.LecturesManage },
+      { label: 'Insights', link: '/app/lectures/insights', permission: Permission.LecturesManage },
+      { label: 'Leave & holidays', link: '/app/lectures/leave', permission: Permission.LecturesManage },
+    ],
+  },
+  {
+    label: 'Faculty', icon: '♧', children: [
+      { label: 'Faculty', link: '/app/faculty', permission: Permission.FacultyRead },
+      { label: 'Class check-in', link: '/app/attendance', permission: Permission.AttendanceManage },
+    ],
+  },
+  {
+    label: 'Finance', icon: '▣', children: [
+      { label: 'Payments', link: '/app/payments', permission: Permission.PaymentsRead },
+      { label: 'Expenses', link: '/app/expenses', permission: Permission.ExpensesRead },
+      { label: 'Reports', link: '/app/reports', permission: Permission.ReportsRead },
+    ],
+  },
+  {
+    label: 'Administration', icon: '⚙', children: [
+      { label: 'Users', link: '/app/users', permission: Permission.UsersManage },
+      { label: 'Academic years', link: '/app/academic-years', permission: Permission.YearsManage },
+      { label: 'Academy profile', link: '/app/profile', permission: Permission.BrandingManage },
+      { label: 'Daily report', link: '/app/daily-report', permission: Permission.ReportsActivity },
+      { label: 'Activity log', link: '/app/audit', permission: Permission.AuditRead },
+      { label: 'Subscription', link: '/app/billing', permission: Permission.BillingManage },
+    ],
+  },
 ];
 
 const BILLING_NAV: NavItem = { label: 'Subscription', icon: '◈', link: '/app/billing', permission: Permission.BillingManage };
 
-const PLATFORM_NAV: NavItem[] = [
+const PLATFORM_NAV: NavEntry[] = [
   { label: 'Overview', icon: '▦', link: '/platform', exact: true },
   { label: 'Analytics', icon: '◔', link: '/platform/analytics' },
   { label: 'Academies', icon: '⌂', link: '/platform/academies' },
@@ -65,10 +107,25 @@ const PLATFORM_NAV: NavItem[] = [
         </div>
         <div class="sidebar-caption">{{ auth.isOwner() ? 'PLATFORM' : 'WORKSPACE' }}</div>
         <nav aria-label="Main">
-          @for (item of nav(); track item.link) {
-            <a class="nav-item" [routerLink]="item.link" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: item.exact ?? false }">
-              <span class="nav-ico">{{ item.icon }}</span>{{ item.label }}
-            </a>
+          @for (entry of nav(); track entry.label) {
+            @if (asGroup(entry); as g) {
+              <div class="nav-group" [class.open]="isOpen(g)" [class.has-active]="groupActive(g)">
+                <button type="button" class="nav-item nav-parent" [attr.aria-expanded]="isOpen(g)" (click)="toggle(g)">
+                  <span class="nav-ico">{{ g.icon }}</span><span class="nav-label">{{ g.label }}</span><span class="nav-caret" aria-hidden="true">›</span>
+                </button>
+                @if (isOpen(g)) {
+                  <div class="nav-children">
+                    @for (item of g.children; track item.link) {
+                      <a class="nav-item nav-child" [routerLink]="item.link" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: item.exact ?? false }">{{ item.label }}</a>
+                    }
+                  </div>
+                }
+              </div>
+            } @else if (asItem(entry); as item) {
+              <a class="nav-item" [routerLink]="item.link" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: item.exact ?? false }">
+                <span class="nav-ico">{{ item.icon }}</span>{{ item.label }}
+              </a>
+            }
           }
         </nav>
         <div class="sidebar-foot">
@@ -128,7 +185,7 @@ const PLATFORM_NAV: NavItem[] = [
               <router-outlet />
             }
           }
-          <footer class="no-print">Ojas <span>•</span> Secure academy workspace</footer>
+          <footer class="no-print">Powered by Ojas <span>•</span> Secure academy workspace</footer>
         </div>
       </main>
     </div>
@@ -169,7 +226,19 @@ export class ShellComponent {
   protected newPassword = '';
   protected repeatPassword = '';
 
+  /** The address shown, to open the menu holding the current page. */
+  private readonly url = signal(this.router.url);
+  /** Parent menus the user has open; remembered on this device. */
+  protected readonly open = signal<string[]>(this.savedOpen());
+
   constructor() {
+    this.router.events.subscribe(e => {
+      if (!(e instanceof NavigationEnd)) return;
+      this.url.set(e.urlAfterRedirects);
+      // Going to a page opens its menu.
+      const group = this.nav().find(n => isGroup(n) && this.groupActive(n)) as NavGroup | undefined;
+      if (group && !this.open().includes(group.label)) this.setOpen([...this.open(), group.label]);
+    });
     // Only an academy with access has year-based screens; the owner and a locked academy skip straight on.
     if (this.auth.tenant() && this.auth.hasAccess()) void this.years.load();
     else this.years.ready.set(true);
@@ -177,12 +246,57 @@ export class ShellComponent {
 
   protected readonly userInitials = computed(() => initials(this.auth.user()?.name));
 
-  protected readonly nav = computed<NavItem[]>(() => {
+  /** The menu for this login: pages it may not open are left out, and a parent menu with one page left becomes that page. */
+  protected readonly nav = computed<NavEntry[]>(() => {
     if (this.auth.isOwner()) return PLATFORM_NAV;
     // With a lapsed subscription the only useful destination is the page where it can be paid.
-    const items = this.auth.hasAccess() ? [...ACADEMY_NAV, BILLING_NAV] : [BILLING_NAV];
-    return items.filter(item => !item.permission || this.auth.can(item.permission));
+    if (!this.auth.hasAccess()) return this.auth.can(BILLING_NAV.permission!) ? [BILLING_NAV] : [];
+    const allowed = (item: NavItem) => !item.permission || this.auth.can(item.permission);
+    return ACADEMY_NAV.flatMap((entry): NavEntry[] => {
+      if (!isGroup(entry)) return allowed(entry) ? [entry] : [];
+      const children = entry.children.filter(allowed);
+      if (children.length === 0) return [];
+      if (children.length === 1) return [{ ...children[0], icon: entry.icon }];
+      return [{ ...entry, children }];
+    });
   });
+
+  protected asGroup(entry: NavEntry): NavGroup | null {
+    return isGroup(entry) ? entry : null;
+  }
+
+  protected asItem(entry: NavEntry): NavItem | null {
+    return isGroup(entry) ? null : entry;
+  }
+
+  private matches(item: NavItem): boolean {
+    const path = this.url().split(/[?#]/)[0];
+    return item.exact ? path === item.link : path === item.link || path.startsWith(item.link + '/');
+  }
+
+  protected groupActive(group: NavGroup): boolean {
+    return group.children.some(c => this.matches(c));
+  }
+
+  protected isOpen(group: NavGroup): boolean {
+    return this.open().includes(group.label);
+  }
+
+  protected toggle(group: NavGroup): void {
+    this.setOpen(this.isOpen(group) ? this.open().filter(l => l !== group.label) : [...this.open(), group.label]);
+  }
+
+  private setOpen(labels: string[]): void {
+    this.open.set(labels);
+    try { localStorage.setItem('academyflow.navOpen', JSON.stringify(labels)); } catch { /* private window */ }
+  }
+
+  private savedOpen(): string[] {
+    let saved: string[] = [];
+    try { saved = JSON.parse(localStorage.getItem('academyflow.navOpen') ?? '[]') as string[]; } catch { /* nothing saved */ }
+    const here = ACADEMY_NAV.find(n => isGroup(n) && n.children.some(c => this.router.url.startsWith(c.link))) as NavGroup | undefined;
+    return here && !saved.includes(here.label) ? [...saved, here.label] : saved;
+  }
 
   protected openPassword(): void {
     this.currentPassword = this.newPassword = this.repeatPassword = '';

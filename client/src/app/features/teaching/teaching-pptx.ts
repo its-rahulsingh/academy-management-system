@@ -66,7 +66,8 @@ export async function downloadPptx(deck: SlideDeck, academy: { name: string; log
     }
   };
   const foot = (slide: ReturnType<typeof pptx.addSlide>, page: number) => {
-    slide.addText(footer, { x: 0.5, y: H - 0.5, w: 10, h: 0.3, fontFace: FONT, fontSize: 10, color: dim });
+    slide.addText(footer, { x: 0.5, y: H - 0.5, w: 8.6, h: 0.3, fontFace: FONT, fontSize: 10, color: dim });
+    slide.addText('Powered by Ojas', { x: W - 4, y: H - 0.5, w: 2.4, h: 0.3, fontFace: FONT, fontSize: 9, color: dim, align: 'right' });
     slide.addText(String(page), { x: W - 1.5, y: H - 0.5, w: 1, h: 0.3, fontFace: FONT, fontSize: 10, color: dim, align: 'right' });
   };
   const workArea = (slide: ReturnType<typeof pptx.addSlide>, top: number) => {
@@ -85,6 +86,7 @@ export async function downloadPptx(deck: SlideDeck, academy: { name: string; log
   cover.addText(academy.name, { x: 1, y: logo ? 2.35 : 1.2, w: 11, h: 0.5, fontFace: FONT, fontSize: 18, bold: true, color: dim });
   cover.addText(deck.title, { x: 1, y: 3.0, w: 11.3, h: 1.6, fontFace: FONT, fontSize: 44, bold: true, color: fg, valign: 'top', fit: 'shrink' });
   cover.addText([deck.subject, deck.className].filter(Boolean).join('  ·  '), { x: 1, y: 4.8, w: 11, h: 0.5, fontFace: FONT, fontSize: 20, color: accent, bold: true });
+  cover.addText('Powered by Ojas', { x: 1, y: H - 0.7, w: 5, h: 0.3, fontFace: FONT, fontSize: 10, color: dim });
 
   deck.slides.forEach((s, i) => {
     const slide = pptx.addSlide();

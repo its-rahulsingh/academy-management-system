@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using Academy.Api.Data;
 using Academy.Api.Domain;
+using Academy.Api.Infrastructure.Ai;
 using Academy.Api.Infrastructure.Auth;
 using Academy.Api.Infrastructure.Email;
 using Academy.Api.Infrastructure.Tenancy;
@@ -45,7 +46,7 @@ public sealed class BillingService(
         var start = lapsed ? today : subscription.CurrentPeriodEnd.AddDays(1);
 
         var exists = await db.SubscriptionInvoices.IgnoreQueryFilters().AnyAsync(i =>
-            i.SubscriptionId == subscription.Id && i.Status != InvoiceStatus.Void
+            i.SubscriptionId == subscription.Id && i.Status != InvoiceStatus.Void && i.AiCredits == null
             && (i.PeriodStart == start || i.Status == InvoiceStatus.Open), ct);
         if (exists) return null;
 
@@ -91,6 +92,23 @@ public sealed class BillingService(
         invoice.PaymentMethod = method;
         invoice.ProviderPaymentId = providerPaymentId ?? invoice.ProviderPaymentId;
         if (!string.IsNullOrWhiteSpace(notes)) invoice.Notes = notes.Trim();
+
+        if (invoice.AiCredits is { } credits)
+        {
+            // A pack of AI credits: added to the academy's balance; the plan's period is not touched.
+            var academy = await db.Tenants.IgnoreQueryFilters().Where(t => t.Id == invoice.TenantId).Select(t => t.Name).FirstAsync(ct);
+            var (paidSubject, paidBody) = EmailTemplates.AiCreditsPaid(academy, invoice.InvoiceNumber, Money.Format(invoice.Amount, invoice.Currency), credits);
+            foreach (var address in await SuperAdminEmailsAsync(invoice.TenantId, ct))
+                email.Enqueue(invoice.TenantId, address, paidSubject, paidBody, "Invoice");
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                await using var transaction = await db.Database.BeginTransactionAsync(ct);
+                await AiCreditService.AddCreditsAsync(db, invoice.TenantId, AiCreditKind.TopUp, credits, $"Bought: invoice {invoice.InvoiceNumber}", ct);
+                await db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+            });
+            return true;
+        }
 
         var subscription = invoice.Subscription;
         if (invoice.PeriodEnd > subscription.CurrentPeriodEnd)

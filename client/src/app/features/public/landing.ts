@@ -25,8 +25,8 @@ function features(p: PublicPlan): string[] {
     p.maxFaculty == null ? 'Unlimited faculty' : `${p.maxFaculty} faculty`,
     p.maxUsers == null ? 'Unlimited staff logins' : p.maxUsers === 1 ? '1 login (you)' : `${p.maxUsers} staff logins`,
     p.maxReceiptEmailsPerMonth == null ? 'Unlimited emailed receipts' : `${p.maxReceiptEmailsPerMonth} emailed receipts a month`,
-    p.maxAiConversionsPerMonth == null ? 'Unlimited AI slides from notes' : p.maxAiConversionsPerMonth === 0 ? 'Slides from notes (no AI)' : `${p.maxAiConversionsPerMonth} AI slide conversions a month`,
-    p.customBranding ? 'Your own logo' : '"Powered by Ojas" on forms',
+    p.aiCreditsPerMonth == null ? 'Unlimited AI slides from notes' : p.aiCreditsPerMonth === 0 ? 'Slides from notes (no AI)' : `${p.aiCreditsPerMonth.toLocaleString('en-IN')} AI credits a month for slides from notes`,
+    'Your own logo on every screen and slide',
   ];
   return list;
 }

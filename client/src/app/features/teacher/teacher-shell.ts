@@ -70,6 +70,7 @@ const PORTAL_NAV = {
           </div>
         }
         <router-outlet />
+        <footer class="portal-foot no-print">Powered by Ojas</footer>
       </main>
     </div>
 

@@ -1,13 +1,16 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, EnvironmentInjector, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Api, Notify, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { UI } from '../../shared/ui';
-import { ACCENTS, SLIDE_TYPES, SUBJECTS, SlideType, TeachingDeck, TeachingDeckRow, TeachingSlide, TeachingStatus, questionNumber } from './teaching-model';
+import { HttpErrorResponse } from '@angular/common/http';
+import { TeachingInkedSlideComponent } from './teaching-ink';
+import { ACCENTS, AiTierKey, CreditShortfall, SLIDE_TYPES, SUBJECTS, SlideType, TeachingClass, TeachingDeck, TeachingDeckRow, TeachingSessionRow, TeachingSlide, TeachingStatus, creditsLeft, questionNumber } from './teaching-model';
+import { downloadPdf, pdfName } from './teaching-pdf';
 import { downloadPptx } from './teaching-pptx';
 import { TeachingSlideComponent } from './teaching-slide';
 
-type View = 'list' | 'new' | 'edit';
+type View = 'list' | 'new' | 'edit' | 'class';
 
 /**
  * Teaching Studio: turn chapter notes into classroom presentations. Paste or upload notes, get one question per
@@ -16,7 +19,7 @@ type View = 'list' | 'new' | 'edit';
  */
 @Component({
   selector: 'app-teaching-studio',
-  imports: [UI, TeachingSlideComponent],
+  imports: [TeachingInkedSlideComponent, UI, TeachingSlideComponent],
   styleUrl: './teaching-studio.css',
   template: `
     @if (view() === 'list') {
@@ -29,17 +32,47 @@ type View = 'list' | 'new' | 'edit';
         <button type="button" class="primary" (click)="startNew()">＋ New presentation</button>
       </div>
       @if (status(); as st) {
-        <div class="ts-status" [class.on]="aiLeft()">
-          @if (!st.aiEnabled) {
-            AI conversion is not set up yet. Neatly numbered notes still convert with the built-in rules; PDFs and photos need AI.
-          } @else if (st.aiLimit === 0) {
-            Your academy's plan does not include AI conversion. Neatly numbered notes convert with the built-in rules; upgrading the plan adds AI.
-          } @else if (st.aiLimit === null) {
-            ✦ AI conversion is on: any notes, PDFs and photos of notes work.
-          } @else {
-            ✦ AI conversion: {{ st.aiUsed }} of {{ st.aiLimit }} used this month{{ aiLeft() ? '' : ' — the rest of the month uses the built-in rules' }}.
+        <div class="ts-status" [class.on]="aiLeft()" [class.low]="creditsLow()">
+          <span>
+            @if (!st.aiEnabled) {
+              AI conversion is not set up yet. Neatly numbered notes still convert with the built-in rules; PDFs and photos need AI.
+            } @else if (st.credits.monthly === 0 && st.credits.topUp <= 0) {
+              Your academy's plan does not include AI conversion. Neatly numbered notes convert with the built-in rules; upgrading the plan adds AI.
+            } @else if (st.credits.monthly === null) {
+              ✦ AI conversion is on: any notes, PDFs and photos of notes work. {{ st.credits.monthlyUsed }} AI credits used this month.
+            } @else {
+              ✦ <b>{{ max0(st.credits.available) }} AI credits left</b> this month
+              ({{ st.credits.monthlyUsed }} of {{ st.credits.monthly }} used{{ st.credits.topUp > 0 ? ', plus ' + st.credits.topUp + ' extra' : '' }}{{ st.credits.debt > 0 ? ', ' + st.credits.debt + ' over' : '' }}).
+              @if (st.credits.teacherCap !== null) { Your own limit: {{ st.credits.teacherUsed }} of {{ st.credits.teacherCap }}. }
+              @if (!aiLeft()) { Until the 1st, slides are made with the built-in rules{{ st.canManage ? '' : ' — ask an admin to buy more credits' }}. }
+              @else if (creditsLow()) { Running low{{ st.canManage ? ': buy more on the Subscription page' : ': ask an admin to buy more' }}. }
+            }
+          </span>
+          @if (st.canManage && st.aiEnabled) {
+            <button type="button" class="text-button" (click)="toggleSettings()">{{ settingsOpen() ? 'Close' : 'AI settings' }}</button>
           }
         </div>
+        @if (settingsOpen()) {
+          <section class="surface ts-settings">
+            <h2>AI settings</h2>
+            <p class="helper">1 credit is ₹1 of AI cost. A typical typed chapter of 20 questions uses about
+              @for (t of st.tiers; track t.key; let last = $last) { {{ t.typical }} on {{ t.label }}{{ last ? '.' : ',' }} }
+              PDFs and photos use more.</p>
+            <div class="two-fields">
+              <div>
+                <label for="ts-default-tier">Model teachers start with</label>
+                <select id="ts-default-tier" [(ngModel)]="settings.defaultTier">
+                  @for (t of st.tiers; track t.key) { <option [value]="t.key" [disabled]="!t.allowed">{{ t.label }}{{ t.allowed ? '' : ' (not in plan)' }}</option> }
+                </select>
+              </div>
+              <div>
+                <label for="ts-cap">Monthly limit per teacher (credits)</label>
+                <input id="ts-cap" type="number" min="0" [(ngModel)]="settings.teacherMonthlyCap" placeholder="No limit" />
+              </div>
+            </div>
+            <div class="ts-actions"><button type="button" class="primary" [disabled]="busy()" (click)="saveSettings()">Save AI settings</button></div>
+          </section>
+        }
       }
       @if (error()) { <div class="alert" role="alert">{{ error() }}</div> }
       <div class="ts-grid">
@@ -94,18 +127,55 @@ type View = 'list' | 'new' | 'edit';
           <div><label for="ts-class">Class / batch</label><input id="ts-class" [(ngModel)]="form.className" maxlength="80" placeholder="e.g. Class 11" /></div>
         </div>
         <label for="ts-notes">Paste the notes</label>
-        <textarea id="ts-notes" rows="12" [(ngModel)]="form.notes" placeholder="Q1. State Newton's first law.&#10;Ans: ...&#10;&#10;Q2. A force of 10 N acts on 2 kg. Find the acceleration."></textarea>
+        <textarea id="ts-notes" rows="12" [(ngModel)]="form.notes" (ngModelChange)="refreshEstimate()" placeholder="Q1. State Newton's first law.&#10;Ans: ...&#10;&#10;Q2. A force of 10 N acts on 2 kg. Find the acceleration."></textarea>
         <div class="ts-or">or</div>
         <label class="proof-drop">
           <input type="file" accept=".txt,.md,.docx,.pdf,.png,.jpg,.jpeg,.webp" (change)="pickFile($event)" />
           <span>{{ file() ? '📄 ' + file()!.name : '＋ Upload notes: Word, PDF, text or a photo' }}</span>
           <small>Up to {{ status()?.maxFileMb ?? 10 }} MB. PDFs and photos need AI conversion.</small>
         </label>
-        @if (file()) { <button type="button" class="text-button" (click)="file.set(null)">Remove file</button> }
+        @if (file()) { <button type="button" class="text-button" (click)="removeFile()">Remove file</button> }
         <label class="check gap-top">
           <input type="checkbox" [(ngModel)]="form.useAi" [disabled]="!aiLeft()" />
-          Use AI to find the questions and write answers{{ aiLeft() ? '' : !status()?.aiEnabled ? ' (not set up yet)' : status()?.aiLimit === 0 ? ' (not in your plan)' : ' (this month’s AI conversions are used up)' }}
+          Use AI to find the questions and write answers{{ aiLeft() ? '' : !status()?.aiEnabled ? ' (not set up yet)' : noAiInPlan() ? ' (not in your plan)' : ' (no AI credits left this month)' }}
         </label>
+        @if (form.useAi && aiLeft() && status(); as st) {
+          <fieldset class="ts-tiers">
+            <legend>AI model</legend>
+            @for (t of st.tiers; track t.key) {
+              <label class="ts-tier" [class.active]="form.tier === t.key" [class.off]="!t.allowed">
+                <input type="radio" name="ts-tier" [value]="t.key" [(ngModel)]="form.tier" [disabled]="!t.allowed" />
+                <strong>{{ t.label }}</strong>
+                <small>{{ t.blurb }}</small>
+                <span class="ts-cost" [class.over]="t.allowed && tooDear(t.key)">
+                  {{ !t.allowed ? 'Not in your plan' : estimate() ? 'About ' + estimate()![t.key] + ' credits' : 'About ' + t.typical + ' credits a chapter' }}
+                </span>
+              </label>
+            }
+          </fieldset>
+          @if (left() !== null) {
+            <p class="helper">{{ left() }} {{ left() === 1 ? 'credit' : 'credits' }} left{{ estimate() ? '. This uses about ' + estimate()![form.tier] + ' — you are charged what the AI actually uses' : '' }}.{{ tooDear(form.tier) ? ' Not enough for this model: pick a cheaper one, or turn AI off.' : '' }}</p>
+          }
+        }
+        @if (shortfall(); as sf) {
+          <div class="ts-shortfall" role="alert">
+            <strong>{{ sf.error }}</strong>
+            <div class="ts-shortfall-actions">
+              @if (sf.cheaper) {
+                <button type="button" class="primary" [disabled]="busy()" (click)="convertWith(sf.cheaper.key)">Use {{ sf.cheaper.label }} (about {{ sf.cheaper.credits }} credits)</button>
+              }
+              @if (canUseRules()) {
+                <button type="button" class="secondary" [disabled]="busy()" (click)="convertWithRules()">Make them with the built-in rules (free)</button>
+              }
+            </div>
+            <small>
+              @if (sf.code === 'ai_teacher_cap') { An admin can raise your monthly limit in AI settings. }
+              @else if (status()?.canManage) { {{ sf.canTopUp ? 'Buy more credits on the Subscription page, or wait for the 1st.' : 'Upgrade the plan for more credits, or wait for the 1st.' }} }
+              @else { Ask an admin to {{ sf.canTopUp ? 'buy more credits' : 'upgrade the plan' }}, or wait for the 1st when the credits start again. }
+              @if (sf.split) { These notes are large: converting the chapter in two parts makes each part cheaper to fit. }
+            </small>
+          </div>
+        }
         <div class="ts-actions">
           <button type="button" class="primary" [disabled]="busy()" (click)="convert()">{{ busy() ? (form.useAi && aiLeft() ? 'Converting with AI… up to a minute' : 'Converting…') : '✦ Make slides' }}</button>
         </div>
@@ -121,6 +191,7 @@ type View = 'list' | 'new' | 'edit';
         </div>
         <button type="button" class="secondary" [disabled]="busy() || !dirty()" (click)="save()">{{ busy() ? 'Saving…' : 'Save' }}</button>
         <button type="button" class="secondary" [disabled]="exporting()" (click)="download()">{{ exporting() ? 'Preparing…' : '⤓ PowerPoint' }}</button>
+        <button type="button" class="secondary" [disabled]="!!pdfProgress()" (click)="pdfDeck()">{{ pdfProgress() || '⤓ PDF' }}</button>
         <button type="button" class="primary" [disabled]="busy()" (click)="present()">▶ Present</button>
       </div>
       @if (note()) { <div class="ts-status">{{ note() }}</div> }
@@ -227,6 +298,53 @@ type View = 'list' | 'new' | 'edit';
           }
         </aside>
       </div>
+
+      <section class="surface ts-classes" aria-labelledby="ts-classes-title">
+        <h3 id="ts-classes-title">Classes taught</h3>
+        <p class="helper">
+          What you write while presenting is saved with each class. Share a class to let students see the slides with your writing{{ d.publishedAtUtc ? '.' : '' }}
+          @if (!d.publishedAtUtc) { <strong>— publish the presentation to students first.</strong> }
+        </p>
+        @for (c of sessions(); track c.id) {
+          <div class="ts-class">
+            <div class="ts-class-name">
+              <strong>{{ className(c) }}</strong>
+              <small>{{ c.inkSlides }} {{ c.inkSlides === 1 ? 'slide' : 'slides' }} with writing · {{ c.updatedAtUtc | day }}</small>
+            </div>
+            <label class="check"><input type="checkbox" [checked]="c.shared" [disabled]="!d.publishedAtUtc || busy()" (change)="shareClass(c, !c.shared)" /> Share with students</label>
+            <button type="button" class="table-action" (click)="openClass(c)">View</button>
+            <button type="button" class="table-action" (click)="continueClass(c)">Continue</button>
+            <button type="button" class="table-action" [disabled]="!!pdfProgress()" (click)="pdfClass(c)">⤓ PDF</button>
+            @if (confirmClass() === c.id) {
+              <button type="button" class="table-action danger-text" (click)="deleteClass(c)">Delete for good</button>
+              <button type="button" class="table-action" (click)="confirmClass.set('')">Keep</button>
+            } @else {
+              <button type="button" class="table-action danger-text" (click)="confirmClass.set(c.id)">Delete</button>
+            }
+          </div>
+        } @empty {
+          <p class="muted small">No classes yet. Press ▶ Present and write on a slide: the class is saved as you go.</p>
+        }
+      </section>
+    }
+
+    @if (view() === 'class' && lesson(); as c) {
+      <div class="ts-top">
+        <button type="button" class="secondary" (click)="closeClass()">← {{ deck()?.title || 'Presentation' }}</button>
+        <div class="ts-top-title">
+          <strong>{{ className(c.session) }}</strong>
+          <small>{{ c.deck.title }} · {{ c.session.inkSlides }} {{ c.session.inkSlides === 1 ? 'slide' : 'slides' }} with writing{{ c.session.shared ? ' · shared with students' : '' }}</small>
+        </div>
+        <button type="button" class="secondary" (click)="continueClass(c.session)">▶ Continue this class</button>
+        <button type="button" class="primary" [disabled]="!!pdfProgress()" (click)="pdfClass(c.session)">{{ pdfProgress() || '⤓ PDF' }}</button>
+      </div>
+      @if (error()) { <div class="alert" role="alert">{{ error() }}</div> }
+      <label class="check ts-only-ink"><input type="checkbox" [ngModel]="onlyInk()" (ngModelChange)="onlyInk.set($event)" /> Only slides with writing</label>
+      <div class="ts-class-slides">
+        @for (i of classSlides(); track i) {
+          <app-teaching-inked-slide [deck]="c.deck" [index]="i - 1" [academyName]="academyName()" [logoUrl]="logoUrl()" [strokes]="c.ink[i]" />
+        }
+      </div>
     }
   `,
 })
@@ -253,17 +371,58 @@ export class TeachingStudioComponent {
   protected readonly note = signal('');
   protected readonly confirmDelete = signal('');
   protected readonly file = signal<{ name: string; dataUrl: string } | null>(null);
-  protected form = { title: '', subject: '', className: '', notes: '', useAi: true };
+  protected form: { title: string; subject: string; className: string; notes: string; useAi: boolean; tier: AiTierKey } =
+    { title: '', subject: '', className: '', notes: '', useAi: true, tier: 'balanced' };
+  protected settings: { defaultTier: AiTierKey; teacherMonthlyCap: number | null } = { defaultTier: 'balanced', teacherMonthlyCap: null };
+  protected readonly settingsOpen = signal(false);
+  /** Credits each model would use for the notes on screen. */
+  protected readonly estimate = signal<Record<AiTierKey, number> | null>(null);
+  protected readonly shortfall = signal<CreditShortfall | null>(null);
+  /** What the uploaded file adds to the estimate. */
+  private fileSize = { chars: 0, pdfPages: 0, photo: false };
+  private estimateTimer: ReturnType<typeof setTimeout> | undefined;
   protected readonly courses = signal<{ id: string; name: string }[]>([]);
   protected readonly shareTo = signal<string[]>([]);
   protected readonly shareAnswers = signal(false);
   /** AI can be used for the next conversion: set up, in the plan, and not used up this month. */
   protected readonly aiLeft = computed(() => {
     const st = this.status();
-    return !!st?.aiEnabled && (st.aiLimit === null || st.aiUsed < st.aiLimit);
+    if (!st?.aiEnabled) return false;
+    const left = creditsLeft(st.credits);
+    return left === null || left > 0;
   });
+  protected readonly noAiInPlan = computed(() => {
+    const c = this.status()?.credits;
+    return !!c && c.monthly === 0 && c.topUp <= 0;
+  });
+  protected readonly left = computed(() => {
+    const c = this.status()?.credits;
+    return c ? creditsLeft(c) : null;
+  });
+  /** Less than a fifth of the month's credits left. */
+  protected readonly creditsLow = computed(() => {
+    const c = this.status()?.credits;
+    return !!c && c.monthly !== null && c.monthly > 0 && (c.available ?? 0) <= c.monthly * 0.2;
+  });
+  protected max0(n: number | null): number { return Math.max(0, n ?? 0); }
 
   protected readonly current = computed(() => this.deck()?.slides[this.selected()] ?? null);
+  private readonly injector = inject(EnvironmentInjector);
+  /** Classes taught from the open deck. */
+  protected readonly sessions = signal<TeachingSessionRow[]>([]);
+  protected readonly confirmClass = signal('');
+  /** The class on screen in the class view. */
+  protected readonly lesson = signal<TeachingClass | null>(null);
+  protected readonly onlyInk = signal(false);
+  /** Presenter slide numbers to show (0 is the cover). */
+  protected readonly classSlides = computed(() => {
+    const c = this.lesson();
+    if (!c) return [];
+    const all = Array.from({ length: c.deck.slides.length + 1 }, (_, i) => i);
+    return this.onlyInk() ? all.filter(i => c.ink[i]?.length) : all;
+  });
+  /** "Making PDF… 3/20" while a PDF is being made. */
+  protected readonly pdfProgress = signal('');
   protected readonly academyName = computed(() => this.auth.tenant()?.name ?? 'Academy');
   protected readonly logoUrl = computed(() => this.auth.tenant()?.logoUrl ?? null);
 
@@ -277,7 +436,55 @@ export class TeachingStudioComponent {
   }
 
   private loadStatus(): void {
-    this.api.get<TeachingStatus>('teaching/status').subscribe({ next: s => this.status.set(s), error: e => this.error.set(errorMessage(e)) });
+    this.api.get<TeachingStatus>('teaching/status').subscribe({
+      next: s => {
+        this.status.set(s);
+        this.settings = { defaultTier: s.defaultTier, teacherMonthlyCap: s.credits.teacherCap };
+      },
+      error: e => this.error.set(errorMessage(e)),
+    });
+  }
+
+  protected toggleSettings(): void {
+    this.settingsOpen.update(o => !o);
+  }
+
+  protected saveSettings(): void {
+    const cap = this.settings.teacherMonthlyCap;
+    this.busy.set(true);
+    this.api.put('teaching/ai-settings', {
+      defaultTier: this.settings.defaultTier,
+      teacherMonthlyCap: cap === null || (cap as unknown) === '' ? null : Number(cap),
+    }).subscribe({
+      next: () => { this.busy.set(false); this.settingsOpen.set(false); this.notify.success('AI settings saved'); this.loadStatus(); },
+      error: e => { this.busy.set(false); this.error.set(errorMessage(e)); },
+    });
+  }
+
+  /** This model needs more credits than are left, by the estimate. */
+  protected tooDear(tier: AiTierKey): boolean {
+    const est = this.estimate()?.[tier];
+    const left = this.left();
+    return est !== undefined && left !== null && est > left;
+  }
+
+  /** Re-prices the notes a moment after the teacher stops typing or picks a file. */
+  protected refreshEstimate(): void {
+    clearTimeout(this.estimateTimer);
+    this.estimateTimer = setTimeout(() => {
+      const chars = this.form.notes.trim().length + this.fileSize.chars;
+      if (chars === 0 && this.fileSize.pdfPages === 0 && !this.fileSize.photo) return this.estimate.set(null);
+      this.api.post<Record<AiTierKey, number>>('teaching/estimate', { chars, pdfPages: this.fileSize.pdfPages, photo: this.fileSize.photo })
+        .subscribe({ next: e => this.estimate.set(e), error: () => this.estimate.set(null) });
+    }, 400);
+  }
+
+  /** The best model the teacher may use that the credits left still cover. */
+  private pickTier(): AiTierKey {
+    const st = this.status();
+    if (!st) return 'balanced';
+    const allowed = st.tiers.filter(t => t.allowed).map(t => t.key);
+    return allowed.includes(st.defaultTier) ? st.defaultTier : allowed[0] ?? 'balanced';
   }
 
   private loadList(): void {
@@ -285,8 +492,11 @@ export class TeachingStudioComponent {
   }
 
   protected startNew(): void {
-    this.form = { title: '', subject: '', className: '', notes: '', useAi: this.aiLeft() };
+    this.form = { title: '', subject: '', className: '', notes: '', useAi: this.aiLeft(), tier: this.pickTier() };
     this.file.set(null);
+    this.fileSize = { chars: 0, pdfPages: 0, photo: false };
+    this.estimate.set(null);
+    this.shortfall.set(null);
     this.error.set('');
     this.view.set('new');
   }
@@ -299,28 +509,64 @@ export class TeachingStudioComponent {
     const max = (this.status()?.maxFileMb ?? 10) * 1024 * 1024;
     if (chosen.size > max) return this.error.set(`${chosen.name} is larger than ${this.status()?.maxFileMb ?? 10} MB.`);
     const reader = new FileReader();
-    reader.onload = () => { this.file.set({ name: chosen.name, dataUrl: String(reader.result) }); this.error.set(''); };
+    reader.onload = () => {
+      const dataUrl = String(reader.result);
+      this.file.set({ name: chosen.name, dataUrl });
+      this.fileSize = measureFile(chosen, dataUrl);
+      this.error.set('');
+      this.shortfall.set(null);
+      this.refreshEstimate();
+    };
     reader.onerror = () => this.error.set('The file could not be read.');
     reader.readAsDataURL(chosen);
   }
 
+  protected removeFile(): void {
+    this.file.set(null);
+    this.fileSize = { chars: 0, pdfPages: 0, photo: false };
+    this.refreshEstimate();
+  }
+
+  /** The rules need text: a PDF or photo on its own can only be read by the AI. */
+  protected canUseRules(): boolean {
+    return this.form.notes.trim().length > 0 || this.fileSize.chars > 0;
+  }
+
+  protected convertWith(tier: AiTierKey): void {
+    this.form.tier = tier;
+    this.convert();
+  }
+
+  protected convertWithRules(): void {
+    this.form.useAi = false;
+    this.convert();
+  }
+
   protected convert(): void {
+    this.shortfall.set(null);
     if (!this.form.title.trim()) return this.error.set('Enter the chapter name.');
     if (!this.form.subject.trim()) return this.error.set('Enter the subject.');
     if (!this.form.notes.trim() && !this.file()) return this.error.set('Paste the notes or upload a file.');
     this.busy.set(true);
     this.error.set('');
     const body = { ...this.form, fileName: this.file()?.name, fileDataUrl: this.file()?.dataUrl };
-    this.api.post<{ deck: TeachingDeck; note: string | null }>('teaching/decks', body).subscribe({
+    this.api.post<{ deck: TeachingDeck; note: string | null; credits: number | null }>('teaching/decks', body).subscribe({
       next: r => {
         this.busy.set(false);
         this.showDeck(r.deck);
-        this.note.set(r.note ?? '');
+        this.note.set([r.note, r.credits ? `This conversion used ${r.credits} AI credits.` : ''].filter(Boolean).join(' '));
         this.notify.success(`${r.deck.slides.length} slides ready — review them, then present or download`);
         this.loadList();
         this.loadStatus();
       },
-      error: e => { this.busy.set(false); this.error.set(errorMessage(e)); },
+      error: e => {
+        this.busy.set(false);
+        // Not enough credits: offer a cheaper model or the free rules instead of a bare error.
+        if (e instanceof HttpErrorResponse && e.status === 409 && e.error?.code?.startsWith('ai_')) {
+          this.shortfall.set(e.error as CreditShortfall);
+          this.loadStatus();
+        } else this.error.set(errorMessage(e));
+      },
     });
   }
 
@@ -330,6 +576,8 @@ export class TeachingStudioComponent {
   }
 
   private showDeck(d: TeachingDeck): void {
+    if (this.deck()?.id !== d.id) this.sessions.set([]);
+    this.loadSessions(d.id);
     this.deck.set(d);
     this.shareTo.set([...(d.courseIds ?? [])]);
     this.shareAnswers.set(d.shareAnswers);
@@ -460,6 +708,93 @@ export class TeachingStudioComponent {
     void this.router.navigate(['/present', id]);
   }
 
+  // ---- classes taught ----
+
+  private loadSessions(deckId: string): void {
+    this.api.get<TeachingSessionRow[]>(`teaching/decks/${deckId}/sessions`).subscribe({ next: s => this.sessions.set(s), error: () => this.sessions.set([]) });
+  }
+
+  protected className(c: { title: string; createdAtUtc: string }): string {
+    const when = new Date(c.createdAtUtc).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return c.title ? `${c.title} · ${when}` : `Class of ${when}`;
+  }
+
+  protected shareClass(c: TeachingSessionRow, shared: boolean): void {
+    this.api.put<TeachingSessionRow>(`teaching/decks/${c.deckId}/sessions/${c.id}`, { title: c.title, shared }).subscribe({
+      next: saved => {
+        this.sessions.update(list => list.map(x => (x.id === saved.id ? saved : x)));
+        this.notify.success(shared ? 'Students can now see this class with your writing' : 'Students can no longer see this class');
+      },
+      error: e => this.error.set(errorMessage(e)),
+    });
+  }
+
+  private fetchClass(c: TeachingSessionRow): Promise<TeachingClass> {
+    return new Promise((resolve, reject) =>
+      this.api.get<TeachingClass>(`teaching/decks/${c.deckId}/sessions/${c.id}`).subscribe({ next: resolve, error: reject }));
+  }
+
+  protected async openClass(c: TeachingSessionRow): Promise<void> {
+    this.error.set('');
+    try {
+      this.lesson.set(await this.fetchClass(c));
+      this.onlyInk.set(false);
+      this.view.set('class');
+    } catch (e) {
+      this.error.set(errorMessage(e));
+    }
+  }
+
+  protected closeClass(): void {
+    this.lesson.set(null);
+    this.error.set('');
+    this.view.set('edit');
+  }
+
+  protected continueClass(c: TeachingSessionRow): void {
+    void this.router.navigate(['/present', c.deckId], { queryParams: { session: c.id } });
+  }
+
+  protected deleteClass(c: TeachingSessionRow): void {
+    this.confirmClass.set('');
+    this.api.delete(`teaching/decks/${c.deckId}/sessions/${c.id}`).subscribe({
+      next: () => { this.sessions.update(list => list.filter(x => x.id !== c.id)); this.notify.success('Class deleted'); },
+      error: e => this.error.set(errorMessage(e)),
+    });
+  }
+
+  private async makePdf(run: (progress: (done: number, total: number) => void) => Promise<void>): Promise<void> {
+    this.pdfProgress.set('Making PDF…');
+    try {
+      await run((done, total) => this.pdfProgress.set(`Making PDF… ${done}/${total}`));
+    } catch {
+      this.error.set('The PDF could not be made. Please try again.');
+    } finally {
+      this.pdfProgress.set('');
+    }
+  }
+
+  /** The saved deck as a PDF, with the answers at the end (the teacher's copy). */
+  protected pdfDeck(): Promise<void> {
+    const d = this.deck();
+    if (!d) return Promise.resolve();
+    return this.makePdf(onProgress => downloadPdf(d, {
+      academy: { name: this.academyName(), logoUrl: this.logoUrl() }, injector: this.injector,
+      fileName: pdfName(d.title, d.subject), answers: true, onProgress,
+    }));
+  }
+
+  /** A class as taught: the slides with the writing on them, and the answers at the end. */
+  protected pdfClass(c: TeachingSessionRow): Promise<void> {
+    return this.makePdf(async onProgress => {
+      const lesson = this.lesson()?.session.id === c.id ? this.lesson()! : await this.fetchClass(c);
+      await downloadPdf(lesson.deck, {
+        academy: { name: this.academyName(), logoUrl: this.logoUrl() }, injector: this.injector,
+        fileName: pdfName(lesson.deck.title, this.className(c)), ink: lesson.ink, answers: true, onProgress,
+      });
+    });
+  }
+
   protected toggleCourse(id: string): void {
     this.shareTo.update(list => (list.includes(id) ? list.filter(x => x !== id) : [...list, id]));
   }
@@ -500,4 +835,23 @@ export class TeachingStudioComponent {
   protected letter(k: number): string {
     return String.fromCharCode(97 + k);
   }
+}
+
+/**
+ * What a file adds to the estimate: text files by their length, Word files roughly by size, PDFs by their page
+ * objects, photos as one picture. The server counts again when it converts; this only prices the choice.
+ */
+function measureFile(file: File, dataUrl: string): { chars: number; pdfPages: number; photo: boolean } {
+  const name = file.name.toLowerCase();
+  if (/\.(png|jpe?g|webp)$/.test(name)) return { chars: 0, pdfPages: 0, photo: true };
+  if (name.endsWith('.pdf')) {
+    let pages = 0;
+    try {
+      const binary = atob(dataUrl.slice(dataUrl.indexOf(',') + 1));
+      pages = (binary.match(/\/Type\s*\/Page(?![a-zA-Z])/g) ?? []).length;
+    } catch { /* unreadable: fall back to size */ }
+    return { chars: 0, pdfPages: Math.max(1, pages || Math.round(file.size / 60_000)), photo: false };
+  }
+  if (name.endsWith('.docx')) return { chars: Math.round(file.size / 3), pdfPages: 0, photo: false };
+  return { chars: file.size, pdfPages: 0, photo: false };
 }

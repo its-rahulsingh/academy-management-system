@@ -67,8 +67,8 @@ declare global {
           </article>
           <article class="stat white">
             <div class="stat-top">YOUR LOGO</div>
-            <div class="stat-value small-value">{{ s.customBranding ? 'Shown' : 'Not included' }}</div>
-            <small>{{ s.customBranding ? 'On every screen and form' : '"Powered by Ojas" is shown' }}</small>
+            <div class="stat-value small-value">Included</div>
+            <small>On every screen, form and slide</small>
           </article>
         </div>
 
@@ -86,6 +86,34 @@ declare global {
           </div>
         </section>
 
+        @if (s.aiCreditsPerMonth !== 0 || d.aiCredits.topUp > 0 || s.aiTopUpCredits > 0) {
+          <section class="surface">
+            <div class="surface-title">
+              <h2>AI credits</h2>
+              @if (s.aiTopUpCredits > 0) {
+                <button type="button" class="primary" [disabled]="buying()" (click)="buyCredits()">{{ buying() ? 'Raising invoice…' : 'Buy ' + (s.aiTopUpCredits | number) + ' credits for ' + (s.aiTopUpPrice | money) }}</button>
+              }
+            </div>
+            <p class="muted">Teaching Studio uses credits each time a teacher turns notes into slides with AI: 1 credit is ₹1 of AI cost, charged for what the AI actually used. The plan's credits start again on the 1st; bought credits stay until used.</p>
+            <div class="limit-grid">
+              <div class="limit">
+                <div class="limit-head"><span>Left now</span><b>{{ d.aiCredits.available === null ? 'Unlimited' : Math.max(0, d.aiCredits.available) }}</b></div>
+                <small>{{ d.aiCredits.monthly === null ? 'No monthly limit on your plan' : d.aiCredits.monthlyUsed + ' of ' + d.aiCredits.monthly + ' monthly credits used' }}</small>
+              </div>
+              <div class="limit">
+                <div class="limit-head"><span>Bought or given credits</span><b>{{ d.aiCredits.topUp }}</b></div>
+                <small>Used after the month's credits run out</small>
+              </div>
+              @if (d.aiCredits.debt > 0) {
+                <div class="limit full">
+                  <div class="limit-head"><span>Over this month</span><b>{{ d.aiCredits.debt }}</b></div>
+                  <small>The last conversion cost a little more than was left; this comes off next month's credits.</small>
+                </div>
+              }
+            </div>
+          </section>
+        }
+
         <section class="surface">
           <div class="surface-title"><h2>Plans</h2></div>
           <p class="muted">To change plan, message us on WhatsApp ({{ contact.phone }}) or email {{ contact.email }}. We switch it the same day.</p>
@@ -100,8 +128,8 @@ declare global {
                   <li>{{ p.maxFaculty ?? 'Unlimited' }} faculty</li>
                   <li>{{ p.maxUsers ?? 'Unlimited' }} staff {{ p.maxUsers === 1 ? 'login' : 'logins' }}</li>
                   <li>{{ p.maxReceiptEmailsPerMonth === null ? 'Unlimited' : p.maxReceiptEmailsPerMonth }} emailed receipts a month</li>
-                  <li>{{ p.maxAiConversionsPerMonth === null ? 'Unlimited' : p.maxAiConversionsPerMonth === 0 ? 'No' : p.maxAiConversionsPerMonth }} AI slide conversions a month</li>
-                  <li>{{ p.customBranding ? 'Your own logo' : '"Powered by Ojas" shown' }}</li>
+                  <li>{{ p.aiCreditsPerMonth === null ? 'Unlimited' : p.aiCreditsPerMonth === 0 ? 'No' : (p.aiCreditsPerMonth | number) }} AI credits a month</li>
+                  <li>Your own logo</li>
                 </ul>
                 @if (p.code === s.planCode) {
                   <span class="current-tag">Your plan</span>
@@ -128,7 +156,7 @@ declare global {
               @for (invoice of d.invoices; track invoice.id) {
                 <tr>
                   <td><strong>{{ invoice.invoiceNumber }}</strong><small>{{ invoice.planName }}</small></td>
-                  <td>{{ invoice.periodStart | day }} – {{ invoice.periodEnd | day }}</td>
+                  <td>{{ invoice.aiCredits ? 'AI credits' : (invoice.periodStart | day) + ' – ' + (invoice.periodEnd | day) }}</td>
                   <td>{{ invoice.dueOn | day }}</td>
                   <td>{{ invoice.amount | money: true }}</td>
                   <td><app-status [value]="invoice.status" /></td>
@@ -180,6 +208,7 @@ export class BillingComponent {
 
   protected readonly data = signal<BillingOverview | null>(null);
   protected readonly error = signal('');
+  protected readonly buying = signal(false);
   /** Id of the invoice whose checkout is opening, so its button can show progress. */
   protected readonly paying = signal<string | null>(null);
 
@@ -199,7 +228,7 @@ export class BillingComponent {
       { label: 'Active faculty', used: d.usage.faculty, max: s.maxFaculty },
       { label: 'Staff logins', used: d.usage.users, max: s.maxUsers },
       { label: 'Receipts emailed this month', used: d.usage.receiptEmails, max: s.maxReceiptEmailsPerMonth },
-      { label: 'AI slide conversions this month', used: d.usage.aiConversions, max: s.maxAiConversionsPerMonth },
+      { label: 'AI credits this month', used: d.usage.aiCredits, max: s.aiCreditsPerMonth },
     ];
   }
 
@@ -215,6 +244,26 @@ export class BillingComponent {
   protected upgradeLink(plan: PlanOffer): string {
     const academy = this.auth.tenant();
     return whatsappLink(`Hi, I would like to upgrade ${academy?.name ?? 'my academy'} (code ${academy?.code ?? ''}) to the Ojas ${plan.name} plan.`);
+  }
+
+  /** Raises (or reopens) the invoice for one pack of AI credits, then opens payment when it is switched on. */
+  protected buyCredits(): void {
+    this.buying.set(true);
+    this.error.set('');
+    this.api.post<{ id: string }>('billing/ai-credits').subscribe({
+      next: r => {
+        this.buying.set(false);
+        this.api.get<BillingOverview>('billing').subscribe({
+          next: d => {
+            this.data.set(d);
+            const invoice = d.invoices.find(i => i.id === r.id);
+            if (invoice && d.onlinePayment.enabled) void this.pay(invoice);
+            else this.notify.success('Invoice raised. Pay by bank transfer or UPI and the credits are added when the payment is recorded.');
+          },
+        });
+      },
+      error: e => { this.buying.set(false); this.error.set(errorMessage(e)); },
+    });
   }
 
   protected async pay(invoice: Invoice): Promise<void> {

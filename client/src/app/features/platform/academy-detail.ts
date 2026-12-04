@@ -5,7 +5,7 @@ import { AppUser, Invoice, PAYMENT_METHODS, Plan, SubscriptionStatus, TenantDeta
 import { UI } from '../../shared/ui';
 import { BrandingEditorComponent } from '../academy/branding';
 
-type Dialog = 'details' | 'subscription' | 'superAdmin' | 'password' | 'markPaid' | null;
+type Dialog = 'details' | 'subscription' | 'superAdmin' | 'password' | 'markPaid' | 'grant' | null;
 
 @Component({
   selector: 'app-academy-detail',
@@ -79,6 +79,49 @@ type Dialog = 'details' | 'subscription' | 'superAdmin' | 'password' | 'markPaid
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section class="surface">
+        <div class="surface-title">
+          <h2>AI credits</h2>
+          <button type="button" class="secondary" (click)="openGrant()">Give credits</button>
+        </div>
+        <p class="muted">
+          {{ t.ai.monthlyUsed }} monthly credits used · {{ t.ai.topUp }} bought or given credits left{{ t.ai.debt > 0 ? ' · ' + t.ai.debt + ' over, taken from next month' : '' }}.
+          This month the AI cost you {{ aiCostUsd(t) | number: '1.2-2' }} USD for {{ aiCredits(t) | number: '1.0-1' }} credits.
+        </p>
+        @if (t.ai.thisMonth.length) {
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>MODEL</th><th>CONVERSIONS</th><th>CREDITS</th><th>REAL COST</th></tr></thead>
+              <tbody>
+                @for (m of t.ai.thisMonth; track m.tier) {
+                  <tr><td>{{ m.tier }}</td><td>{{ m.conversions }}</td><td>{{ m.credits | number: '1.0-2' }}</td><td>$ {{ m.costUsd | number: '1.2-4' }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+        @if (t.ai.recent.length) {
+          <details class="gap-top">
+            <summary>Recent credit activity</summary>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th>WHEN</th><th>WHAT</th><th>CREDITS</th><th>TOKENS IN / OUT</th></tr></thead>
+                <tbody>
+                  @for (e of t.ai.recent; track e.id) {
+                    <tr>
+                      <td>{{ e.createdAtUtc | day }}</td>
+                      <td><strong>{{ e.kind }}</strong><small>{{ e.title }}{{ e.model ? ' · ' + e.model : '' }}</small></td>
+                      <td>{{ e.kind === 'Charge' ? '−' : '+' }}{{ e.credits | number: '1.0-2' }}</td>
+                      <td>{{ e.inputTokens ? (e.inputTokens | number) + ' / ' + (e.outputTokens | number) : '—' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </details>
+        }
       </section>
 
       <section class="surface">
@@ -165,6 +208,15 @@ type Dialog = 'details' | 'subscription' | 'superAdmin' | 'password' | 'markPaid
             <div class="helper">Re-enables the account if it was disabled and emails them the new password. They must choose their own password at next sign-in.</div>
           </app-modal>
         }
+        @case ('grant') {
+          <app-modal [title]="'Give AI credits to ' + t.name" saveLabel="Give credits" [busy]="form.busy()" [error]="form.error()" (closed)="close()" (saved)="saveGrant(t)">
+            <label for="grantCredits">Credits *</label>
+            <input id="grantCredits" type="number" min="1" [(ngModel)]="grant.credits" />
+            <label for="grantNote">Note</label>
+            <input id="grantNote" [(ngModel)]="grant.note" maxlength="150" placeholder="e.g. Welcome gift, or paid by UPI" />
+            <div class="helper">Given credits stay until used and are spent after the plan's monthly credits. 1 credit is ₹1 of AI cost.</div>
+          </app-modal>
+        }
         @case ('markPaid') {
           <app-modal [title]="'Mark ' + payingInvoice()?.invoiceNumber + ' as paid'" saveLabel="Mark paid" [busy]="form.busy()" [error]="form.error()" (closed)="close()" (saved)="saveMarkPaid()">
             <p class="helper">Use this when the academy paid you directly. Access is extended to {{ payingInvoice()?.periodEnd | day }}.</p>
@@ -231,6 +283,7 @@ export class AcademyDetailComponent {
   protected superAdmin = { name: '', email: '', password: '' };
   protected newPassword = '';
   protected payment = { method: 'Bank Transfer', reference: '' };
+  protected grant = { credits: 100, note: '' };
 
   constructor() {
     effect(() => this.load(this.id()));
@@ -315,6 +368,25 @@ export class AcademyDetailComponent {
 
   protected voidInvoice(invoice: Invoice, reason: string): void {
     this.run(this.api.post(`platform/invoices/${invoice.id}/void`, { reason }), `${invoice.invoiceNumber} voided`);
+  }
+
+  protected aiCostUsd(t: TenantDetail): number {
+    return t.ai.thisMonth.reduce((sum, m) => sum + m.costUsd, 0);
+  }
+
+  protected aiCredits(t: TenantDetail): number {
+    return t.ai.thisMonth.reduce((sum, m) => sum + m.credits, 0);
+  }
+
+  protected openGrant(): void {
+    this.grant = { credits: 100, note: '' };
+    this.show('grant');
+  }
+
+  protected saveGrant(t: TenantDetail): void {
+    const credits = Number(this.grant.credits);
+    if (!Number.isInteger(credits) || credits < 1) return this.form.fail('Enter the number of credits to give.');
+    this.run(this.api.post(`platform/tenants/${t.id}/ai-credits`, { credits, note: this.grant.note }), `${credits} AI credits given`);
   }
 
   protected openSuperAdmin(): void {

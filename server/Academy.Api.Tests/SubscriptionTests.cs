@@ -169,13 +169,14 @@ public sealed class SubscriptionTests(AppFactory factory)
         for (var i = 0; i < 2; i++)
             Assert.Equal(HttpStatusCode.Created, (await academy.Admin.PostAsJsonAsync("/api/faculty", new { fullName = $"Teacher {i}", agreedPayout = 0 })).StatusCode);
         var third = await academy.Admin.PostAsJsonAsync("/api/faculty", new { fullName = "Teacher 3", agreedPayout = 0 });
-        var logo = await academy.Admin.PutAsJsonAsync("/api/branding/logo", new { dataUrl = "data:image/png;base64,AAAA" });
+        var logo = await academy.Admin.PutAsJsonAsync("/api/branding/logo", new { dataUrl = BrandingTests.TinyPng });
         var branding = await academy.Admin.GetJsonAsync("/api/branding");
 
         Assert.Equal(HttpStatusCode.BadRequest, third.StatusCode);
         Assert.Contains("plan allows 2", await third.ErrorAsync());
-        Assert.Equal(HttpStatusCode.BadRequest, logo.StatusCode);
-        Assert.False(branding["customBranding"]!.GetValue<bool>());
+        // Every plan shows the academy's own logo.
+        Assert.Equal(HttpStatusCode.OK, logo.StatusCode);
+        Assert.NotNull(branding["logoUrl"]?.GetValue<string>());
     }
 
     [Fact]

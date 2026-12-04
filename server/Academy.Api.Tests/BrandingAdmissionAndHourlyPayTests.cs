@@ -10,7 +10,7 @@ namespace Academy.Api.Tests;
 public sealed class BrandingTests(AppFactory factory)
 {
     /// <summary>The smallest valid PNG: a 1×1 transparent pixel.</summary>
-    private const string TinyPng =
+    internal const string TinyPng =
         "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
     [Fact]

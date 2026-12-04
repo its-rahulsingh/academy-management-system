@@ -66,6 +66,27 @@ public sealed class AppFactory : WebApplicationFactory<Program>, IAsyncLifetime
         return await work(db);
     }
 
+    /// <summary>
+    /// The AI credit ledger as one academy user sees it from an endpoint (tenant filters on), each call on its own
+    /// database connection, so calls can race each other the way two teachers' requests do.
+    /// </summary>
+    public async Task<T> AsAcademyUserAsync<T>(Guid tenantId, Guid userId, Func<AcademyDbContext, Academy.Api.Infrastructure.Ai.AiCreditService, Task<T>> work)
+    {
+        var options = new DbContextOptionsBuilder<AcademyDbContext>().UseNpgsql(ConnectionString).Options;
+        var user = new AcademyUser(tenantId, userId);
+        await using var db = new AcademyDbContext(options, user);
+        var credits = new Academy.Api.Infrastructure.Ai.AiCreditService(db, user, new Academy.Api.Infrastructure.Email.EmailQueue(db),
+            Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>());
+        return await work(db, credits);
+    }
+
+    private sealed record AcademyUser(Guid? TenantId, Guid? UserId) : ICurrentUser
+    {
+        public string UserName => "Test teacher";
+        public string? Role => "Admin";
+        public string? IpAddress => null;
+    }
+
     public async Task<HttpClient> OwnerAsync()
     {
         var client = NewBrowser();

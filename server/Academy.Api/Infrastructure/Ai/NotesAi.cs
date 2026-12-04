@@ -17,12 +17,10 @@ public sealed class NotesAiException(string message) : Exception(message);
 public sealed class NotesAi
 {
     private readonly AnthropicClient? _client;
-    private readonly string _model;
 
     public NotesAi(IConfiguration config)
     {
         var key = config["Anthropic:ApiKey"] ?? Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
-        _model = config["Teaching:AiModel"] ?? "claude-opus-5-5";
         if (!string.IsNullOrWhiteSpace(key)) _client = new AnthropicClient { ApiKey = key };
     }
 
@@ -49,8 +47,9 @@ public sealed class NotesAi
         - At most 150 slides. Leave out page numbers, headers, footers and repeated text from scanned pages.
         """;
 
-    public async Task<List<TeachingSlide>> ConvertAsync(
-        string subject, string className, string chapter, string text, NotesFile? file, CancellationToken ct)
+    /// <summary>Converts with the given model; also returns the tokens used, which the academy's credits are charged for.</summary>
+    public async Task<(List<TeachingSlide> Slides, AiUsage Usage)> ConvertAsync(
+        string model, string subject, string className, string chapter, string text, NotesFile? file, CancellationToken ct)
     {
         if (_client is null) throw new NotesAiException("The AI converter is not set up.");
 
@@ -71,8 +70,8 @@ public sealed class NotesAi
 
         var response = await _client.Messages.Create(new MessageCreateParams
         {
-            Model = _model,
-            MaxTokens = 16000,
+            Model = model,
+            MaxTokens = AiCatalog.MaxOutputTokens,
             System = Instructions,
             Messages = [new UserMessageParam { Content = content }],
             OutputConfig = new OutputConfig { Format = new JsonOutputFormat { Schema = Schema() } },
@@ -87,7 +86,8 @@ public sealed class NotesAi
         Result? result;
         try { result = JsonSerializer.Deserialize<Result>(json, TeachingStudio.Json); }
         catch (JsonException) { throw new NotesAiException("The AI's answer could not be read, so the built-in rules made the slides."); }
-        return (result?.Slides ?? []).Select(TeachingStudio.Clean).Where(s => s.Question.Length > 0).Take(TeachingStudio.MaxSlides).ToList();
+        var slides = (result?.Slides ?? []).Select(TeachingStudio.Clean).Where(s => s.Question.Length > 0).Take(TeachingStudio.MaxSlides).ToList();
+        return (slides, new AiUsage(model, response.Usage.InputTokens, response.Usage.OutputTokens));
     }
 
     private sealed record Result(List<TeachingSlide> Slides);

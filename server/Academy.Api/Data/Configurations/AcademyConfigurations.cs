@@ -278,6 +278,142 @@ internal sealed class TeachingDeckConfiguration : IEntityTypeConfiguration<Teach
     }
 }
 
+internal sealed class LectureConfiguration : IEntityTypeConfiguration<Lecture>
+{
+    public void Configure(EntityTypeBuilder<Lecture> e)
+    {
+        e.ToTable("lectures");
+        e.HasCreatedAt();
+        // The office's day view asks "every lecture on this date".
+        e.HasIndex(x => new { x.TenantId, x.Date });
+        e.HasIndex(x => x.ClockId).IsUnique();
+        e.HasIndex(x => x.FacultyId);
+        e.Property(x => x.Topic).HasMaxLength(200);
+        e.Property(x => x.Homework).HasMaxLength(1000);
+        // A clock-in under a minute is discarded, and its lecture with it.
+        e.HasOne<FacultyClock>().WithMany().HasForeignKey(x => x.ClockId).OnDelete(DeleteBehavior.Cascade);
+        e.HasOne<Faculty>().WithMany().HasForeignKey(x => x.FacultyId).OnDelete(DeleteBehavior.SetNull);
+        e.HasOne<Subject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.SetNull);
+        e.HasOne<TeachingSession>().WithMany().HasForeignKey(x => x.TeachingSessionId).OnDelete(DeleteBehavior.SetNull);
+        e.HasOne<TeachingDeck>().WithMany().HasForeignKey(x => x.DeckId).OnDelete(DeleteBehavior.SetNull);
+    }
+}
+
+internal sealed class LectureCourseConfiguration : IEntityTypeConfiguration<LectureCourse>
+{
+    public void Configure(EntityTypeBuilder<LectureCourse> e)
+    {
+        e.ToTable("lecture_courses");
+        e.HasKey(x => new { x.LectureId, x.CourseId });
+        e.HasIndex(x => new { x.TenantId, x.CourseId });
+        e.HasOne<Lecture>().WithMany().HasForeignKey(x => x.LectureId).OnDelete(DeleteBehavior.Cascade);
+        e.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class TimetableSlotConfiguration : IEntityTypeConfiguration<TimetableSlot>
+{
+    public void Configure(EntityTypeBuilder<TimetableSlot> e)
+    {
+        e.ToTable("timetable_slots");
+        e.HasCreatedAt();
+        e.HasIndex(x => new { x.TenantId, x.Day });
+        e.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+        e.HasOne<Subject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.SetNull);
+        e.HasOne<Faculty>().WithMany().HasForeignKey(x => x.FacultyId).OnDelete(DeleteBehavior.SetNull);
+    }
+}
+
+internal sealed class SyllabusChapterConfiguration : IEntityTypeConfiguration<SyllabusChapter>
+{
+    public void Configure(EntityTypeBuilder<SyllabusChapter> e)
+    {
+        e.ToTable("syllabus_chapters");
+        e.HasCreatedAt();
+        e.HasIndex(x => new { x.TenantId, x.CourseId, x.SubjectId, x.Position });
+        e.Property(x => x.Title).HasMaxLength(200);
+        e.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+        e.HasOne<Subject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class LectureChapterConfiguration : IEntityTypeConfiguration<LectureChapter>
+{
+    public void Configure(EntityTypeBuilder<LectureChapter> e)
+    {
+        e.ToTable("lecture_chapters");
+        e.HasKey(x => new { x.LectureId, x.ChapterId });
+        e.HasIndex(x => x.ChapterId);
+        e.HasOne<Lecture>().WithMany().HasForeignKey(x => x.LectureId).OnDelete(DeleteBehavior.Cascade);
+        e.HasOne<SyllabusChapter>().WithMany().HasForeignKey(x => x.ChapterId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class HolidayConfiguration : IEntityTypeConfiguration<Holiday>
+{
+    public void Configure(EntityTypeBuilder<Holiday> e)
+    {
+        e.ToTable("holidays");
+        e.HasCreatedAt();
+        e.HasIndex(x => new { x.TenantId, x.Date }).IsUnique();
+        e.Property(x => x.Name).HasMaxLength(120);
+    }
+}
+
+internal sealed class StudentLeaveConfiguration : IEntityTypeConfiguration<StudentLeave>
+{
+    public void Configure(EntityTypeBuilder<StudentLeave> e)
+    {
+        e.ToTable("student_leaves");
+        e.HasCreatedAt();
+        e.HasIndex(x => new { x.TenantId, x.StudentId, x.FromDate });
+        e.HasIndex(x => new { x.TenantId, x.Status });
+        e.Property(x => x.Reason).HasMaxLength(500);
+        e.Property(x => x.Status).IsEnumText();
+        e.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class LectureAttendanceConfiguration : IEntityTypeConfiguration<LectureAttendance>
+{
+    public void Configure(EntityTypeBuilder<LectureAttendance> e)
+    {
+        e.ToTable("lecture_attendance");
+        e.HasKey(x => new { x.LectureId, x.StudentId });
+        // A student's own attendance, across lectures.
+        e.HasIndex(x => new { x.TenantId, x.StudentId });
+        e.Property(x => x.Mark).IsEnumText();
+        e.HasOne<Lecture>().WithMany().HasForeignKey(x => x.LectureId).OnDelete(DeleteBehavior.Cascade);
+        e.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class TeachingSessionConfiguration : IEntityTypeConfiguration<TeachingSession>
+{
+    public void Configure(EntityTypeBuilder<TeachingSession> e)
+    {
+        e.ToTable("teaching_sessions");
+        e.HasCreatedAt();
+        e.HasIndex(x => new { x.TenantId, x.DeckId });
+        e.Property(x => x.Title).HasMaxLength(120);
+        e.Property(x => x.SnapshotJson).HasColumnType("jsonb");
+        e.HasOne<TeachingDeck>().WithMany().HasForeignKey(x => x.DeckId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class TeachingSessionInkConfiguration : IEntityTypeConfiguration<TeachingSessionInk>
+{
+    public void Configure(EntityTypeBuilder<TeachingSessionInk> e)
+    {
+        e.ToTable("teaching_session_inks");
+        e.HasKey(x => new { x.SessionId, x.Slide });
+        e.HasIndex(x => x.TenantId);
+        // Plain text: the strokes are only ever read back whole, and jsonb would re-parse large point lists on every save.
+        e.Property(x => x.StrokesJson).HasColumnType("text");
+        e.HasOne<TeachingSession>().WithMany().HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 internal sealed class TeachingDeckCourseConfiguration : IEntityTypeConfiguration<TeachingDeckCourse>
 {
     public void Configure(EntityTypeBuilder<TeachingDeckCourse> e)
@@ -291,14 +427,32 @@ internal sealed class TeachingDeckCourseConfiguration : IEntityTypeConfiguration
     }
 }
 
-internal sealed class TeachingAiConversionConfiguration : IEntityTypeConfiguration<TeachingAiConversion>
+internal sealed class AiCreditEntryConfiguration : IEntityTypeConfiguration<AiCreditEntry>
 {
-    public void Configure(EntityTypeBuilder<TeachingAiConversion> e)
+    public void Configure(EntityTypeBuilder<AiCreditEntry> e)
     {
-        e.ToTable("teaching_ai_conversions");
+        e.ToTable("ai_credit_entries");
         e.HasCreatedAt();
         e.HasIndex(x => new { x.TenantId, x.CreatedAtUtc });
+        e.HasIndex(x => x.TenantId).HasFilter("open").HasDatabaseName("ix_ai_credit_entries_open_holds");
+        e.Property(x => x.Kind).IsEnumText();
+        e.Property(x => x.Credits).HasPrecision(12, 2);
+        e.Property(x => x.CostUsd).HasPrecision(12, 6);
+        e.Property(x => x.Tier).HasMaxLength(20);
+        e.Property(x => x.Model).HasMaxLength(60);
         e.Property(x => x.Title).HasMaxLength(200);
+    }
+}
+
+internal sealed class AiCreditAccountConfiguration : IEntityTypeConfiguration<AiCreditAccount>
+{
+    public void Configure(EntityTypeBuilder<AiCreditAccount> e)
+    {
+        e.ToTable("ai_credit_accounts");
+        e.HasKey(x => x.TenantId);
+        e.Property(x => x.MonthlyUsed).HasPrecision(12, 2);
+        e.Property(x => x.TopUpBalance).HasPrecision(12, 2);
+        e.Property(x => x.Debt).HasPrecision(12, 2);
     }
 }
 

@@ -70,6 +70,7 @@ import { UI } from '../../shared/ui';
           <span>Recorded by {{ r.recordedBy ?? '—' }}</span>
           <span>Authorised signature: ____________________</span>
         </footer>
+        <p class="powered">Powered by Ojas</p>
       </article>
     }
   `,

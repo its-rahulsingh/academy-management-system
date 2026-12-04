@@ -256,6 +256,114 @@ public sealed class FacultyClock : TenantEntity
     public bool NeedsEndTime => OutMethod == ClockMethod.Auto && SessionId == null;
 }
 
+/// <summary>
+/// One class held: who taught which subject to which courses, when, what was covered, which presentation was used,
+/// and who attended. A faculty member's clock-in starts one (the clock gives the times); the office can also record
+/// one by hand. Attendance rows are written when the roll is taken, one per student expected.
+/// </summary>
+public sealed class Lecture : TenantEntity
+{
+    /// <summary>The academy's local date of the class.</summary>
+    public DateOnly Date { get; set; }
+    public DateTime StartAtUtc { get; set; }
+    /// <summary>Null while the class is running.</summary>
+    public DateTime? EndAtUtc { get; set; }
+    public Guid? FacultyId { get; set; }
+    public Guid? SubjectId { get; set; }
+    public string Topic { get; set; } = "";
+    /// <summary>The clock-in that started it; null when recorded by the office.</summary>
+    public Guid? ClockId { get; set; }
+    /// <summary>The Teaching Studio class presented during it (slides and writing).</summary>
+    public Guid? TeachingSessionId { get; set; }
+    /// <summary>The Teaching Studio deck shown during it, even without writing.</summary>
+    public Guid? DeckId { get; set; }
+    /// <summary>How far into the deck the class got: the furthest slide shown (1 = the cover).</summary>
+    public int SlidesShown { get; set; }
+    /// <summary>Slides in the deck when it was shown, cover included.</summary>
+    public int SlideCount { get; set; }
+    public DateTime? RollTakenAtUtc { get; set; }
+    public Guid? RollTakenByUserId { get; set; }
+    /// <summary>Homework given in the class, shown to its students.</summary>
+    public string Homework { get; set; } = "";
+}
+
+/// <summary>A weekly class in the timetable: this course, on this day and time, this subject and teacher.</summary>
+public sealed class TimetableSlot : TenantEntity
+{
+    public Guid CourseId { get; set; }
+    public DayOfWeek Day { get; set; }
+    public TimeOnly StartTime { get; set; }
+    public TimeOnly EndTime { get; set; }
+    public Guid? SubjectId { get; set; }
+    public Guid? FacultyId { get; set; }
+}
+
+/// <summary>One chapter of a course's syllabus for a subject, in teaching order.</summary>
+public sealed class SyllabusChapter : TenantEntity
+{
+    public Guid CourseId { get; set; }
+    public Guid SubjectId { get; set; }
+    public int Position { get; set; }
+    public string Title { get; set; } = "";
+    /// <summary>Marked finished by hand; a chapter also counts as covered once a lecture covered it.</summary>
+    public DateOnly? DoneOn { get; set; }
+}
+
+/// <summary>A chapter covered in a lecture.</summary>
+public sealed class LectureChapter : ITenantOwned
+{
+    public Guid TenantId { get; set; }
+    public Guid LectureId { get; set; }
+    public Guid ChapterId { get; set; }
+}
+
+/// <summary>A day the academy is closed: no lectures are expected.</summary>
+public sealed class Holiday : TenantEntity
+{
+    public DateOnly Date { get; set; }
+    public string Name { get; set; } = "";
+}
+
+public enum LeaveStatus { Pending, Approved, Rejected }
+
+/// <summary>A student's leave. Approved leave marks them excused, not absent, in lectures on those days.</summary>
+public sealed class StudentLeave : TenantEntity
+{
+    public Guid StudentId { get; set; }
+    public DateOnly FromDate { get; set; }
+    public DateOnly ToDate { get; set; }
+    public string Reason { get; set; } = "";
+    public LeaveStatus Status { get; set; }
+    public Guid? DecidedByUserId { get; set; }
+    public DateTime? DecidedAtUtc { get; set; }
+}
+
+/// <summary>A course (batch) taught in a lecture. Combined batches have several.</summary>
+public sealed class LectureCourse : ITenantOwned
+{
+    public Guid TenantId { get; set; }
+    public Guid LectureId { get; set; }
+    public Guid CourseId { get; set; }
+}
+
+/// <summary>Excused: on approved leave. Excused lectures do not count towards attendance either way.</summary>
+public enum AttendanceMark
+{
+    Present,
+    Absent,
+    Late,
+    Excused
+}
+
+/// <summary>One student's attendance at one lecture.</summary>
+public sealed class LectureAttendance : ITenantOwned
+{
+    public Guid TenantId { get; set; }
+    public Guid LectureId { get; set; }
+    public Guid StudentId { get; set; }
+    public AttendanceMark Mark { get; set; }
+}
+
 public enum PaymentKind
 {
     Payment,
@@ -361,6 +469,33 @@ public sealed class TeachingDeck : TenantEntity
     public bool ShareAnswers { get; set; }
 }
 
+/// <summary>
+/// A class taught from a deck: a copy of the deck as it was presented and the teacher's pen writing on it,
+/// saved slide by slide while presenting. Students of the deck's courses see it once the teacher shares it.
+/// </summary>
+public sealed class TeachingSession : TenantEntity
+{
+    public Guid DeckId { get; set; }
+    /// <summary>Optional name, e.g. "Batch A". Empty shows the date.</summary>
+    public string Title { get; set; } = "";
+    /// <summary>The deck's look and slides when the class began (a SessionSnapshot), so later edits never move the writing.</summary>
+    public string SnapshotJson { get; set; } = "{}";
+    /// <summary>Students the deck is published to can see this class. Off by default.</summary>
+    public bool Shared { get; set; }
+    /// <summary>How many slides have writing on them.</summary>
+    public int InkSlides { get; set; }
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>The pen writing on one slide of a class (slide 0 is the cover), as a JSON list of strokes.</summary>
+public sealed class TeachingSessionInk : ITenantOwned
+{
+    public Guid TenantId { get; set; }
+    public Guid SessionId { get; set; }
+    public int Slide { get; set; }
+    public string StrokesJson { get; set; } = "[]";
+}
+
 /// <summary>A course whose students can read a published teaching deck in their portal.</summary>
 public sealed class TeachingDeckCourse : ITenantOwned
 {
@@ -369,13 +504,61 @@ public sealed class TeachingDeckCourse : ITenantOwned
     public Guid CourseId { get; set; }
 }
 
-/// <summary>
-/// One AI conversion in Teaching Studio, counted against the plan's monthly allowance. Kept apart from the decks,
-/// so deleting or duplicating a deck neither gives back nor uses up a conversion.
-/// </summary>
-public sealed class TeachingAiConversion : TenantEntity
+public enum AiCreditKind
 {
+    /// <summary>Reserved while a conversion runs; closed by its charge or refund.</summary>
+    Hold,
+    /// <summary>What a finished AI conversion actually cost.</summary>
+    Charge,
+    /// <summary>A hold given back because the AI failed.</summary>
+    Refund,
+    /// <summary>Credits the academy bought. They roll over until used.</summary>
+    TopUp,
+    /// <summary>Credits the platform owner gave the academy. They roll over until used.</summary>
+    Grant
+}
+
+/// <summary>
+/// One line of an academy's AI credit ledger. Lines are only ever added (a hold is closed, never deleted),
+/// so every credit can be traced. 1 credit is ₹1 of real AI cost.
+/// </summary>
+public sealed class AiCreditEntry : TenantEntity
+{
+    public AiCreditKind Kind { get; set; }
+    /// <summary>Always positive: used or reserved for Hold/Charge, given back for Refund, added for TopUp/Grant.</summary>
+    public decimal Credits { get; set; }
+    /// <summary>quick, balanced or best, for AI work.</summary>
+    public string Tier { get; set; } = "";
+    public string Model { get; set; } = "";
+    public long InputTokens { get; set; }
+    public long OutputTokens { get; set; }
+    /// <summary>What Anthropic charges for this conversion, in US dollars.</summary>
+    public decimal CostUsd { get; set; }
+    /// <summary>The chapter, or what the credits were for.</summary>
     public string Title { get; set; } = "";
+    /// <summary>A hold still waiting for its conversion to finish. Old open holds (a crashed server) stop counting.</summary>
+    public bool Open { get; set; }
+    /// <summary>For a charge or refund: the hold it closes.</summary>
+    public Guid? HoldId { get; set; }
+}
+
+/// <summary>
+/// An academy's running AI credit balance, one row per academy. Locked (select … for update) for the moment
+/// credits are held or charged, so two teachers converting at once cannot spend the same credits.
+/// </summary>
+public sealed class AiCreditAccount : ITenantOwned
+{
+    public Guid TenantId { get; set; }
+    /// <summary>The month <see cref="MonthlyUsed"/> belongs to (its start, India time, in UTC).</summary>
+    public DateTime MonthStartUtc { get; set; }
+    /// <summary>Credits of the plan's monthly allowance used this month. It can start above 0 when last month went over.</summary>
+    public decimal MonthlyUsed { get; set; }
+    /// <summary>Bought and granted credits not used yet.</summary>
+    public decimal TopUpBalance { get; set; }
+    /// <summary>Credits used beyond everything this month (the last conversion is allowed to finish); taken from next month.</summary>
+    public decimal Debt { get; set; }
+    /// <summary>The month the 80% warning was emailed, so it goes once a month.</summary>
+    public DateTime? WarnedMonthStartUtc { get; set; }
 }
 
 public sealed class AcademyTest : TenantEntity

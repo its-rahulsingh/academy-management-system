@@ -31,8 +31,7 @@ import { UI } from '../../shared/ui';
           <p class="muted">{{ plan.description }}</p>
           <p class="muted small">
             {{ plan.maxReceiptEmailsPerMonth === null ? 'Unlimited' : plan.maxReceiptEmailsPerMonth }} emailed receipts a month ·
-            {{ plan.maxAiConversionsPerMonth === null ? 'Unlimited' : plan.maxAiConversionsPerMonth === 0 ? 'No' : plan.maxAiConversionsPerMonth }} AI slide conversions a month ·
-            {{ plan.customBranding ? 'Own logo' : 'Ojas branding' }}
+            {{ plan.aiCreditsPerMonth === null ? 'Unlimited' : plan.aiCreditsPerMonth === 0 ? 'No' : plan.aiCreditsPerMonth }} AI credits a month ({{ tierNames(plan.aiTiers) }}){{ plan.aiTopUpCredits > 0 ? ', top-up ' + plan.aiTopUpCredits + ' for ₹' + plan.aiTopUpPrice : '' }}
           </p>
           <p class="muted small">{{ plan.showOnWebsite && plan.isActive ? '🌐 On the website' : 'Not on the website' }}{{ plan.highlighted ? ' · ★ Most popular' : '' }}</p>
           <div class="course-bottom">
@@ -77,12 +76,21 @@ import { UI } from '../../shared/ui';
         </div>
         <div class="two-fields">
           <div>
-            <label for="maxAi">AI slide conversions a month</label>
-            <input id="maxAi" type="number" min="0" [(ngModel)]="model.maxAiConversionsPerMonth" placeholder="Unlimited" />
+            <label for="maxAi">AI credits a month</label>
+            <input id="maxAi" type="number" min="0" [(ngModel)]="model.aiCreditsPerMonth" placeholder="Unlimited" />
           </div>
-          <div class="helper">Teaching Studio's AI turns notes, PDFs and photos into slides; each conversion costs you API credit. 0 means rules only. Blank is unlimited.</div>
+          <div class="helper">1 credit is ₹1 of your real AI cost. A typed chapter of 20 questions uses about 0.1 credit on Quick, 2–3 on Balanced and 5 on Best; PDFs and photos use more. 0 means rules only; blank is unlimited.</div>
         </div>
-        <label class="check"><input type="checkbox" [(ngModel)]="model.customBranding" /> Academy's own logo (hides "Powered by Ojas")</label>
+        <fieldset class="ai-tiers">
+          <legend>AI models teachers may pick</legend>
+          @for (t of tiers; track t.key) {
+            <label class="check"><input type="checkbox" [checked]="hasTier(t.key)" (change)="toggleTier(t.key)" /> {{ t.label }} <small class="muted">({{ t.model }})</small></label>
+          }
+        </fieldset>
+        <div class="two-fields">
+          <div><label for="topUpCredits">Top-up pack: credits</label><input id="topUpCredits" type="number" min="0" [(ngModel)]="model.aiTopUpCredits" placeholder="0 = not sold" /></div>
+          <div><label for="topUpPrice">Top-up pack: price (₹)</label><input id="topUpPrice" type="number" min="0" [(ngModel)]="model.aiTopUpPrice" placeholder="0" /></div>
+        </div>
         <label class="check"><input type="checkbox" [(ngModel)]="model.isActive" /> Available for new academies</label>
         <label class="check"><input type="checkbox" [(ngModel)]="model.showOnWebsite" /> Show on the website's price list</label>
         <label class="check"><input type="checkbox" [(ngModel)]="model.highlighted" /> Mark as "Most popular" on the website</label>
@@ -103,6 +111,27 @@ export class PlansComponent {
   protected readonly error = signal('');
   protected readonly form = new FormState();
   protected model = this.blank();
+  protected readonly tiers = [
+    { key: 'quick', label: 'Quick', model: 'Haiku' },
+    { key: 'balanced', label: 'Balanced', model: 'Sonnet' },
+    { key: 'best', label: 'Best', model: 'Opus' },
+  ];
+
+  protected hasTier(key: string): boolean {
+    return this.model.aiTiers.split(',').includes(key);
+  }
+
+  protected toggleTier(key: string): void {
+    const on = new Set(this.model.aiTiers.split(',').filter(Boolean));
+    if (on.has(key)) on.delete(key);
+    else on.add(key);
+    this.model.aiTiers = this.tiers.map(t => t.key).filter(k => on.has(k)).join(',');
+  }
+
+  protected tierNames(csv: string): string {
+    const names = this.tiers.filter(t => csv.split(',').includes(t.key)).map(t => t.label);
+    return names.length ? names.join(', ') : 'no models';
+  }
 
   constructor() {
     this.load();
@@ -116,7 +145,8 @@ export class PlansComponent {
     return {
       id: '', code: '', name: '', description: '', price: 0, interval: 'Monthly' as BillingInterval,
       maxStudents: null as number | null, maxUsers: null as number | null, maxFaculty: null as number | null,
-      maxReceiptEmailsPerMonth: null as number | null, maxAiConversionsPerMonth: 10 as number | null, customBranding: true, isActive: true, showOnWebsite: true, highlighted: false,
+      maxReceiptEmailsPerMonth: null as number | null, aiCreditsPerMonth: 200 as number | null, aiTiers: 'quick,balanced,best',
+      aiTopUpCredits: 0, aiTopUpPrice: 0, isActive: true, showOnWebsite: true, highlighted: false,
     };
   }
 
@@ -124,7 +154,8 @@ export class PlansComponent {
     this.model = plan
       ? { id: plan.id, code: plan.code, name: plan.name, description: plan.description, price: plan.price, interval: plan.interval, maxStudents: plan.maxStudents, maxUsers: plan.maxUsers,
           maxFaculty: plan.maxFaculty, maxReceiptEmailsPerMonth: plan.maxReceiptEmailsPerMonth,
-          maxAiConversionsPerMonth: plan.maxAiConversionsPerMonth, customBranding: plan.customBranding, isActive: plan.isActive,
+          aiCreditsPerMonth: plan.aiCreditsPerMonth, aiTiers: plan.aiTiers, aiTopUpCredits: plan.aiTopUpCredits, aiTopUpPrice: plan.aiTopUpPrice,
+          isActive: plan.isActive,
           showOnWebsite: plan.showOnWebsite, highlighted: plan.highlighted }
       : this.blank();
     this.form.show();
@@ -136,11 +167,12 @@ export class PlansComponent {
     // An emptied number input yields '' or null; both mean "no limit".
     // Receipts allow 0 (no emailed receipts), so only an empty field means unlimited there.
     const emails = body.maxReceiptEmailsPerMonth;
-    const ai = body.maxAiConversionsPerMonth;
+    const ai = body.aiCreditsPerMonth;
     const payload = {
       ...body, maxStudents: body.maxStudents || null, maxUsers: body.maxUsers || null, maxFaculty: body.maxFaculty || null,
       maxReceiptEmailsPerMonth: emails === null || (emails as unknown) === '' ? null : emails,
-      maxAiConversionsPerMonth: ai === null || (ai as unknown) === '' ? null : ai,
+      aiCreditsPerMonth: ai === null || (ai as unknown) === '' ? null : ai,
+      aiTopUpCredits: Number(body.aiTopUpCredits) || 0, aiTopUpPrice: Number(body.aiTopUpPrice) || 0,
     };
     this.form.submit(id ? this.api.put(`platform/plans/${id}`, payload) : this.api.post('platform/plans', payload), () => {
       this.notify.success('Plan saved');

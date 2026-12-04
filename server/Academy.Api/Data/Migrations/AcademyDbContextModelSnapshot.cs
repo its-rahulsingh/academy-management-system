@@ -252,6 +252,125 @@ namespace Academy.Api.Data.Migrations
                     b.ToTable("admission_applications", (string)null);
                 });
 
+            modelBuilder.Entity("Academy.Api.Domain.AiCreditAccount", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("Debt")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("debt");
+
+                    b.Property<DateTime>("MonthStartUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("month_start_utc");
+
+                    b.Property<decimal>("MonthlyUsed")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("monthly_used");
+
+                    b.Property<decimal>("TopUpBalance")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("top_up_balance");
+
+                    b.Property<DateTime?>("WarnedMonthStartUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("warned_month_start_utc");
+
+                    b.HasKey("TenantId")
+                        .HasName("pk_ai_credit_accounts");
+
+                    b.ToTable("ai_credit_accounts", (string)null);
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.AiCreditEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("CostUsd")
+                        .HasPrecision(12, 6)
+                        .HasColumnType("numeric(12,6)")
+                        .HasColumnName("cost_usd");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<decimal>("Credits")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("credits");
+
+                    b.Property<Guid?>("HoldId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("hold_id");
+
+                    b.Property<long>("InputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("model");
+
+                    b.Property<bool>("Open")
+                        .HasColumnType("boolean")
+                        .HasColumnName("open");
+
+                    b.Property<long>("OutputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("output_tokens");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Tier")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tier");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_credit_entries");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_ai_credit_entries_open_holds")
+                        .HasFilter("open");
+
+                    b.HasIndex("TenantId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_ai_credit_entries_tenant_id_created_at_utc");
+
+                    b.ToTable("ai_credit_entries", (string)null);
+                });
+
             modelBuilder.Entity("Academy.Api.Domain.AppUser", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1284,6 +1403,237 @@ namespace Academy.Api.Data.Migrations
                     b.ToTable("fee_adjustments", (string)null);
                 });
 
+            modelBuilder.Entity("Academy.Api.Domain.Holiday", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_holidays");
+
+                    b.HasIndex("TenantId", "Date")
+                        .IsUnique()
+                        .HasDatabaseName("ix_holidays_tenant_id_date");
+
+                    b.ToTable("holidays", (string)null);
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.Lecture", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ClockId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clock_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<Guid?>("DeckId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deck_id");
+
+                    b.Property<DateTime?>("EndAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("end_at_utc");
+
+                    b.Property<Guid?>("FacultyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("faculty_id");
+
+                    b.Property<string>("Homework")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("homework");
+
+                    b.Property<DateTime?>("RollTakenAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("roll_taken_at_utc");
+
+                    b.Property<Guid?>("RollTakenByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("roll_taken_by_user_id");
+
+                    b.Property<int>("SlideCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("slide_count");
+
+                    b.Property<int>("SlidesShown")
+                        .HasColumnType("integer")
+                        .HasColumnName("slides_shown");
+
+                    b.Property<DateTime>("StartAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("start_at_utc");
+
+                    b.Property<Guid?>("SubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_id");
+
+                    b.Property<Guid?>("TeachingSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("teaching_session_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Topic")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("topic");
+
+                    b.HasKey("Id")
+                        .HasName("pk_lectures");
+
+                    b.HasIndex("ClockId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_lectures_clock_id");
+
+                    b.HasIndex("DeckId")
+                        .HasDatabaseName("ix_lectures_deck_id");
+
+                    b.HasIndex("FacultyId")
+                        .HasDatabaseName("ix_lectures_faculty_id");
+
+                    b.HasIndex("SubjectId")
+                        .HasDatabaseName("ix_lectures_subject_id");
+
+                    b.HasIndex("TeachingSessionId")
+                        .HasDatabaseName("ix_lectures_teaching_session_id");
+
+                    b.HasIndex("TenantId", "Date")
+                        .HasDatabaseName("ix_lectures_tenant_id_date");
+
+                    b.ToTable("lectures", (string)null);
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.LectureAttendance", b =>
+                {
+                    b.Property<Guid>("LectureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lecture_id");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<string>("Mark")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("mark");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("LectureId", "StudentId")
+                        .HasName("pk_lecture_attendance");
+
+                    b.HasIndex("StudentId")
+                        .HasDatabaseName("ix_lecture_attendance_student_id");
+
+                    b.HasIndex("TenantId", "StudentId")
+                        .HasDatabaseName("ix_lecture_attendance_tenant_id_student_id");
+
+                    b.ToTable("lecture_attendance", (string)null);
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.LectureChapter", b =>
+                {
+                    b.Property<Guid>("LectureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lecture_id");
+
+                    b.Property<Guid>("ChapterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("chapter_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("LectureId", "ChapterId")
+                        .HasName("pk_lecture_chapters");
+
+                    b.HasIndex("ChapterId")
+                        .HasDatabaseName("ix_lecture_chapters_chapter_id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_lecture_chapters_tenant_id");
+
+                    b.ToTable("lecture_chapters", (string)null);
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.LectureCourse", b =>
+                {
+                    b.Property<Guid>("LectureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lecture_id");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("course_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("LectureId", "CourseId")
+                        .HasName("pk_lecture_courses");
+
+                    b.HasIndex("CourseId")
+                        .HasDatabaseName("ix_lecture_courses_course_id");
+
+                    b.HasIndex("TenantId", "CourseId")
+                        .HasDatabaseName("ix_lecture_courses_tenant_id_course_id");
+
+                    b.ToTable("lecture_courses", (string)null);
+                });
+
             modelBuilder.Entity("Academy.Api.Domain.PasswordResetToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1335,6 +1685,25 @@ namespace Academy.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int?>("AiCreditsPerMonth")
+                        .HasColumnType("integer")
+                        .HasColumnName("ai_credits_per_month");
+
+                    b.Property<string>("AiTiers")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("ai_tiers");
+
+                    b.Property<int>("AiTopUpCredits")
+                        .HasColumnType("integer")
+                        .HasColumnName("ai_top_up_credits");
+
+                    b.Property<decimal>("AiTopUpPrice")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("ai_top_up_price");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -1353,10 +1722,6 @@ namespace Academy.Api.Data.Migrations
                         .HasColumnType("character(3)")
                         .HasColumnName("currency")
                         .IsFixedLength();
-
-                    b.Property<bool>("CustomBranding")
-                        .HasColumnType("boolean")
-                        .HasColumnName("custom_branding");
 
                     b.Property<string>("Description")
                         .IsRequired()
@@ -1377,10 +1742,6 @@ namespace Academy.Api.Data.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
-
-                    b.Property<int?>("MaxAiConversionsPerMonth")
-                        .HasColumnType("integer")
-                        .HasColumnName("max_ai_conversions_per_month");
 
                     b.Property<int?>("MaxFaculty")
                         .HasColumnType("integer")
@@ -1540,6 +1901,74 @@ namespace Academy.Api.Data.Migrations
                         .HasDatabaseName("ix_students_tenant_id_academic_year_id_created_at_utc");
 
                     b.ToTable("students", (string)null);
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.StudentLeave", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateTime?>("DecidedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at_utc");
+
+                    b.Property<Guid?>("DecidedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by_user_id");
+
+                    b.Property<DateOnly>("FromDate")
+                        .HasColumnType("date")
+                        .HasColumnName("from_date");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateOnly>("ToDate")
+                        .HasColumnType("date")
+                        .HasColumnName("to_date");
+
+                    b.HasKey("Id")
+                        .HasName("pk_student_leaves");
+
+                    b.HasIndex("StudentId")
+                        .HasDatabaseName("ix_student_leaves_student_id");
+
+                    b.HasIndex("TenantId", "Status")
+                        .HasDatabaseName("ix_student_leaves_tenant_id_status");
+
+                    b.HasIndex("TenantId", "StudentId", "FromDate")
+                        .HasDatabaseName("ix_student_leaves_tenant_id_student_id_from_date");
+
+                    b.ToTable("student_leaves", (string)null);
                 });
 
             modelBuilder.Entity("Academy.Api.Domain.StudentPayment", b =>
@@ -1763,6 +2192,10 @@ namespace Academy.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int?>("AiCredits")
+                        .HasColumnType("integer")
+                        .HasColumnName("ai_credits");
+
                     b.Property<decimal>("Amount")
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
@@ -1860,7 +2293,7 @@ namespace Academy.Api.Data.Migrations
                     b.HasIndex("SubscriptionId", "PeriodStart")
                         .IsUnique()
                         .HasDatabaseName("ix_subscription_invoices_subscription_id_period_start")
-                        .HasFilter("status <> 'Void'");
+                        .HasFilter("status <> 'Void' AND ai_credits IS NULL");
 
                     b.HasIndex("TenantId", "CreatedAtUtc")
                         .HasDatabaseName("ix_subscription_invoices_tenant_id_created_at_utc");
@@ -1868,12 +2301,16 @@ namespace Academy.Api.Data.Migrations
                     b.ToTable("subscription_invoices", (string)null);
                 });
 
-            modelBuilder.Entity("Academy.Api.Domain.TeachingAiConversion", b =>
+            modelBuilder.Entity("Academy.Api.Domain.SyllabusChapter", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("course_id");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .ValueGeneratedOnAdd()
@@ -1884,6 +2321,18 @@ namespace Academy.Api.Data.Migrations
                     b.Property<Guid?>("CreatedByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_user_id");
+
+                    b.Property<DateOnly?>("DoneOn")
+                        .HasColumnType("date")
+                        .HasColumnName("done_on");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_id");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -1896,12 +2345,18 @@ namespace Academy.Api.Data.Migrations
                         .HasColumnName("title");
 
                     b.HasKey("Id")
-                        .HasName("pk_teaching_ai_conversions");
+                        .HasName("pk_syllabus_chapters");
 
-                    b.HasIndex("TenantId", "CreatedAtUtc")
-                        .HasDatabaseName("ix_teaching_ai_conversions_tenant_id_created_at_utc");
+                    b.HasIndex("CourseId")
+                        .HasDatabaseName("ix_syllabus_chapters_course_id");
 
-                    b.ToTable("teaching_ai_conversions", (string)null);
+                    b.HasIndex("SubjectId")
+                        .HasDatabaseName("ix_syllabus_chapters_subject_id");
+
+                    b.HasIndex("TenantId", "CourseId", "SubjectId", "Position")
+                        .HasDatabaseName("ix_syllabus_chapters_tenant_id_course_id_subject_id_position");
+
+                    b.ToTable("syllabus_chapters", (string)null);
                 });
 
             modelBuilder.Entity("Academy.Api.Domain.TeachingDeck", b =>
@@ -2027,6 +2482,94 @@ namespace Academy.Api.Data.Migrations
                     b.ToTable("teaching_deck_courses", (string)null);
                 });
 
+            modelBuilder.Entity("Academy.Api.Domain.TeachingSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<Guid>("DeckId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deck_id");
+
+                    b.Property<int>("InkSlides")
+                        .HasColumnType("integer")
+                        .HasColumnName("ink_slides");
+
+                    b.Property<bool>("Shared")
+                        .HasColumnType("boolean")
+                        .HasColumnName("shared");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("snapshot_json");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_teaching_sessions");
+
+                    b.HasIndex("DeckId")
+                        .HasDatabaseName("ix_teaching_sessions_deck_id");
+
+                    b.HasIndex("TenantId", "DeckId")
+                        .HasDatabaseName("ix_teaching_sessions_tenant_id_deck_id");
+
+                    b.ToTable("teaching_sessions", (string)null);
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.TeachingSessionInk", b =>
+                {
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<int>("Slide")
+                        .HasColumnType("integer")
+                        .HasColumnName("slide");
+
+                    b.Property<string>("StrokesJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("strokes_json");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("SessionId", "Slide")
+                        .HasName("pk_teaching_session_inks");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_teaching_session_inks_tenant_id");
+
+                    b.ToTable("teaching_session_inks", (string)null);
+                });
+
             modelBuilder.Entity("Academy.Api.Domain.Tenant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2037,6 +2580,16 @@ namespace Academy.Api.Data.Migrations
                     b.Property<bool>("AdmissionsOpen")
                         .HasColumnType("boolean")
                         .HasColumnName("admissions_open");
+
+                    b.Property<string>("AiDefaultTier")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("ai_default_tier");
+
+                    b.Property<int?>("AiTeacherMonthlyCap")
+                        .HasColumnType("integer")
+                        .HasColumnName("ai_teacher_monthly_cap");
 
                     b.Property<bool>("AutoApprovePackageClasses")
                         .HasColumnType("boolean")
@@ -2264,6 +2817,69 @@ namespace Academy.Api.Data.Migrations
                     b.ToTable("test_results", (string)null);
                 });
 
+            modelBuilder.Entity("Academy.Api.Domain.TimetableSlot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("course_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<int>("Day")
+                        .HasColumnType("integer")
+                        .HasColumnName("day");
+
+                    b.Property<TimeOnly>("EndTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("end_time");
+
+                    b.Property<Guid?>("FacultyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("faculty_id");
+
+                    b.Property<TimeOnly>("StartTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("start_time");
+
+                    b.Property<Guid?>("SubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_timetable_slots");
+
+                    b.HasIndex("CourseId")
+                        .HasDatabaseName("ix_timetable_slots_course_id");
+
+                    b.HasIndex("FacultyId")
+                        .HasDatabaseName("ix_timetable_slots_faculty_id");
+
+                    b.HasIndex("SubjectId")
+                        .HasDatabaseName("ix_timetable_slots_subject_id");
+
+                    b.HasIndex("TenantId", "Day")
+                        .HasDatabaseName("ix_timetable_slots_tenant_id_day");
+
+                    b.ToTable("timetable_slots", (string)null);
+                });
+
             modelBuilder.Entity("Academy.Api.Infrastructure.Usage.DatabaseSizeDay", b =>
                 {
                     b.Property<DateOnly>("Date")
@@ -2458,6 +3074,26 @@ namespace Academy.Api.Data.Migrations
                         .HasConstraintName("fk_admission_applications_tenants_tenant_id");
 
                     b.Navigation("Course");
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.AiCreditAccount", b =>
+                {
+                    b.HasOne("Academy.Api.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ai_credit_accounts_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.AiCreditEntry", b =>
+                {
+                    b.HasOne("Academy.Api.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ai_credit_entries_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Academy.Api.Domain.AppUser", b =>
@@ -2690,6 +3326,128 @@ namespace Academy.Api.Data.Migrations
                     b.Navigation("Student");
                 });
 
+            modelBuilder.Entity("Academy.Api.Domain.Holiday", b =>
+                {
+                    b.HasOne("Academy.Api.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_holidays_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.Lecture", b =>
+                {
+                    b.HasOne("Academy.Api.Domain.FacultyClock", null)
+                        .WithMany()
+                        .HasForeignKey("ClockId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_lectures_faculty_clocks_clock_id");
+
+                    b.HasOne("Academy.Api.Domain.TeachingDeck", null)
+                        .WithMany()
+                        .HasForeignKey("DeckId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_lectures_teaching_decks_deck_id");
+
+                    b.HasOne("Academy.Api.Domain.Faculty", null)
+                        .WithMany()
+                        .HasForeignKey("FacultyId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_lectures_faculty_faculty_id");
+
+                    b.HasOne("Academy.Api.Domain.Subject", null)
+                        .WithMany()
+                        .HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_lectures_subjects_subject_id");
+
+                    b.HasOne("Academy.Api.Domain.TeachingSession", null)
+                        .WithMany()
+                        .HasForeignKey("TeachingSessionId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_lectures_teaching_sessions_teaching_session_id");
+
+                    b.HasOne("Academy.Api.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lectures_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.LectureAttendance", b =>
+                {
+                    b.HasOne("Academy.Api.Domain.Lecture", null)
+                        .WithMany()
+                        .HasForeignKey("LectureId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lecture_attendance_lectures_lecture_id");
+
+                    b.HasOne("Academy.Api.Domain.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lecture_attendance_students_student_id");
+
+                    b.HasOne("Academy.Api.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lecture_attendance_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.LectureChapter", b =>
+                {
+                    b.HasOne("Academy.Api.Domain.SyllabusChapter", null)
+                        .WithMany()
+                        .HasForeignKey("ChapterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lecture_chapters_syllabus_chapters_chapter_id");
+
+                    b.HasOne("Academy.Api.Domain.Lecture", null)
+                        .WithMany()
+                        .HasForeignKey("LectureId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lecture_chapters_lectures_lecture_id");
+
+                    b.HasOne("Academy.Api.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lecture_chapters_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.LectureCourse", b =>
+                {
+                    b.HasOne("Academy.Api.Domain.Course", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lecture_courses_courses_course_id");
+
+                    b.HasOne("Academy.Api.Domain.Lecture", null)
+                        .WithMany()
+                        .HasForeignKey("LectureId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lecture_courses_lectures_lecture_id");
+
+                    b.HasOne("Academy.Api.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lecture_courses_tenants_tenant_id");
+                });
+
             modelBuilder.Entity("Academy.Api.Domain.PasswordResetToken", b =>
                 {
                     b.HasOne("Academy.Api.Domain.AppUser", "User")
@@ -2734,6 +3492,23 @@ namespace Academy.Api.Data.Migrations
                     b.Navigation("AcademicYear");
 
                     b.Navigation("Course");
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.StudentLeave", b =>
+                {
+                    b.HasOne("Academy.Api.Domain.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_student_leaves_students_student_id");
+
+                    b.HasOne("Academy.Api.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_student_leaves_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Academy.Api.Domain.StudentPayment", b =>
@@ -2803,14 +3578,28 @@ namespace Academy.Api.Data.Migrations
                     b.Navigation("Subscription");
                 });
 
-            modelBuilder.Entity("Academy.Api.Domain.TeachingAiConversion", b =>
+            modelBuilder.Entity("Academy.Api.Domain.SyllabusChapter", b =>
                 {
+                    b.HasOne("Academy.Api.Domain.Course", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_syllabus_chapters_courses_course_id");
+
+                    b.HasOne("Academy.Api.Domain.Subject", null)
+                        .WithMany()
+                        .HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_syllabus_chapters_subjects_subject_id");
+
                     b.HasOne("Academy.Api.Domain.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_teaching_ai_conversions_tenants_tenant_id");
+                        .HasConstraintName("fk_syllabus_chapters_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Academy.Api.Domain.TeachingDeck", b =>
@@ -2845,6 +3634,40 @@ namespace Academy.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_teaching_deck_courses_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.TeachingSession", b =>
+                {
+                    b.HasOne("Academy.Api.Domain.TeachingDeck", null)
+                        .WithMany()
+                        .HasForeignKey("DeckId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_teaching_sessions_teaching_decks_deck_id");
+
+                    b.HasOne("Academy.Api.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_teaching_sessions_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.TeachingSessionInk", b =>
+                {
+                    b.HasOne("Academy.Api.Domain.TeachingSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_teaching_session_inks_teaching_sessions_session_id");
+
+                    b.HasOne("Academy.Api.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_teaching_session_inks_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Academy.Api.Domain.TenantCounter", b =>
@@ -2893,6 +3716,35 @@ namespace Academy.Api.Data.Migrations
                     b.Navigation("Student");
 
                     b.Navigation("Test");
+                });
+
+            modelBuilder.Entity("Academy.Api.Domain.TimetableSlot", b =>
+                {
+                    b.HasOne("Academy.Api.Domain.Course", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_timetable_slots_courses_course_id");
+
+                    b.HasOne("Academy.Api.Domain.Faculty", null)
+                        .WithMany()
+                        .HasForeignKey("FacultyId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_timetable_slots_faculty_faculty_id");
+
+                    b.HasOne("Academy.Api.Domain.Subject", null)
+                        .WithMany()
+                        .HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_timetable_slots_subjects_subject_id");
+
+                    b.HasOne("Academy.Api.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_timetable_slots_tenants_tenant_id");
                 });
 #pragma warning restore 612, 618
         }

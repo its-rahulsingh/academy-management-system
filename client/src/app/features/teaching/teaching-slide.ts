@@ -17,6 +17,7 @@ import { SlideDeck, questionNumber } from './teaching-model';
           <span class="ts-cover-academy">{{ academyName() }}</span>
           <strong>{{ deck().title }}</strong>
           <span class="ts-cover-sub">{{ coverLine() }}</span>
+          <span class="ts-cover-powered">Powered by Ojas</span>
         </div>
       } @else if (slide(); as s) {
         <div class="ts-slide-head">
@@ -37,7 +38,7 @@ import { SlideDeck, questionNumber } from './teaching-model';
           }
           <div class="ts-slide-work"><span>{{ workLabel() }}</span></div>
         }
-        <div class="ts-slide-foot"><span>{{ footer() }}</span><span>{{ index() + 2 }}</span></div>
+        <div class="ts-slide-foot"><span>{{ footer() }}</span><span class="ts-powered">Powered by Ojas</span><span>{{ index() + 2 }}</span></div>
       }
     </div>
   `,

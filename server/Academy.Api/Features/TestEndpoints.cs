@@ -146,6 +146,7 @@ public static class TestEndpoints
                 best = tests.OrderByDescending(t => t.Percent).Select(t => new { t.Title, t.Percent }).FirstOrDefault(),
                 lowest = tests.OrderBy(t => t.Percent).Select(t => new { t.Title, t.Percent }).FirstOrDefault()
             },
+            attendance = await LectureEndpoints.StudentAttendanceAsync(db, studentId, 0, ct),
             subjects = tests
                 .GroupBy(t => t.Subject)
                 .Select(g => new { subject = g.Key, tests = g.Count(), averagePercent = decimal.Round(g.Average(t => t.Percent), 1) })

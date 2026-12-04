@@ -58,6 +58,7 @@ public static class StudentPortalEndpoints
         var (id, years) = found;
         var s = await db.StudentBalances().FirstOrDefaultAsync(r => r.Id == id, ct);
         if (s is null) return NotLinked();
+        var today = AcademyClock.LocalDate(DateTime.UtcNow);
 
         var subjectRows = await db.CourseSubjects.AsNoTracking()
             .Where(l => l.CourseId == s.CourseId && l.Subject.Active)
@@ -92,6 +93,16 @@ public static class StudentPortalEndpoints
             },
             // No fees, payments or receipts here: those go to the student by email, and the agreed fee stays with the office.
             subjects,
+            attendance = await LectureEndpoints.StudentAttendanceAsync(db, id, 10, ct),
+            syllabus = (await ClassPlanningEndpoints.SyllabusAsync(db, s.CourseId, ct)),
+            homework = await db.Lectures.AsNoTracking()
+                .Where(l => l.Homework != "" && l.Date >= today.AddDays(-14) && db.LectureCourses.Any(c => c.LectureId == l.Id && c.CourseId == s.CourseId))
+                .OrderByDescending(l => l.StartAtUtc).Take(10)
+                .Select(l => new { l.Date, l.Homework, l.Topic, subject = db.Subjects.Where(x => x.Id == l.SubjectId).Select(x => x.Name).FirstOrDefault() })
+                .ToListAsync(ct),
+            timetable = (await ClassPlanningEndpoints.SlotsAsync(db, ct, courseId: s.CourseId)).Select(ClassPlanningEndpoints.SlotJson),
+            holidays = await db.Holidays.AsNoTracking().Where(h => h.Date >= today && h.Date <= today.AddDays(60)).OrderBy(h => h.Date)
+                .Select(h => new { h.Date, h.Name }).ToListAsync(ct),
             recentTests = recentTests.Select(t => new
             {
                 t.Title, t.Subject, t.TestDate, t.Marks, t.MaxMarks,

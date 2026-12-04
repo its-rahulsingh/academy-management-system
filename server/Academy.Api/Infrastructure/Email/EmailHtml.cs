@@ -55,7 +55,7 @@ public static partial class EmailHtml
                 </td></tr>
                 <tr><td style="padding:24px 28px 10px">{{content}}</td></tr>
               </table>
-              <div style="max-width:560px;color:#9195a7;font-size:11px;padding:14px 8px">Sent by {{Encode(brand)}}. Reply to this email to contact them.</div>
+              <div style="max-width:560px;color:#9195a7;font-size:11px;padding:14px 8px">Sent by {{Encode(brand)}}. Reply to this email to contact them. · Powered by Ojas</div>
             </td></tr>
           </table>
         </body></html>

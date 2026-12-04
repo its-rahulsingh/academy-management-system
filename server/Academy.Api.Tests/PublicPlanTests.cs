@@ -27,7 +27,6 @@ public sealed class PublicPlanTests(AppFactory factory)
         var free = Card(cards, "free");
         Assert.Equal(0, free.Money("price"));
         Assert.Null(free["yearlyPrice"]);
-        Assert.False(free["customBranding"]!.GetValue<bool>());
         // Cheapest first.
         Assert.Equal("free", cards[0]!["code"]!.GetValue<string>());
 

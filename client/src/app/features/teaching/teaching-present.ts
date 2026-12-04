@@ -1,30 +1,23 @@
-import { Component, ElementRef, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import QRCode from 'qrcode';
+import { firstValueFrom } from 'rxjs';
 import { Api, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
+import { DARK_INK, LIGHT_INK, SIZES, Stroke, Tool, compactStrokes, drawInk } from './teaching-ink';
 import { LiveLink, keepScreenAwake } from './teaching-live';
-import { LiveState, TeachingDeck } from './teaching-model';
+import { LiveState, TeachingClass, TeachingDeck, TeachingSessionRow } from './teaching-model';
 import { TeachingSlideComponent } from './teaching-slide';
 
-type Tool = 'pen' | 'highlighter' | 'eraser' | 'off';
-
-/** One line of ink. Points are fractions of the slide's width and height, so ink stays in place at any size. */
-interface Stroke {
-  tool: Tool;
-  color: string;
-  /** Line width as a fraction of the slide's width. */
-  size: number;
-  points: number[];
-}
-
-const DARK_INK = ['#ffffff', '#f3c86b', '#ff7a7a', '#79dfb8', '#7cc4ff'];
-const LIGHT_INK = ['#17243a', '#d93636', '#1e6fd9', '#1f9d63', '#e08a00'];
-const SIZES: Record<Tool, number> = { pen: 0.0028, highlighter: 0.016, eraser: 0.03, off: 0 };
+/** How long after the pen lifts the slide's writing is saved. */
+const SAVE_AFTER_MS = 1500;
 
 /**
  * Presents a deck full screen on the classroom screen or smart board, with a pen to write and solve on each slide.
- * Ink is kept per slide while presenting (going back shows it again) and is never saved. The teacher's phone can
+ * Ink is kept per slide while presenting (going back shows it again). The first stroke starts a class (a
+ * TeachingSession): from then on each slide's writing is saved a moment after the pen lifts, so a closed tab or a
+ * crash loses almost nothing, and the class can be continued, downloaded as a PDF or shared with students from the
+ * studio. Opening with ?session= continues that class on the slides as they were then. The teacher's phone can
  * be paired as a remote that shows the private answers (see TeachingRemoteComponent); both stay in step through
  * the server, so the phone, the keyboard, a presentation clicker or the toolbar can move the slides.
  */
@@ -65,6 +58,12 @@ const SIZES: Record<Tool, number> = { pen: 0.0028, highlighter: 0.016, eraser: 0
         <button type="button" [class.active]="tool() === 'off'" (click)="pick('off')" title="Stop writing">✋</button>
         <button type="button" (click)="undo()" [disabled]="!inkCount()" title="Undo (Ctrl+Z)">↶</button>
         <button type="button" (click)="clearInk(true)" [disabled]="!inkCount()" title="Clear this slide (C)">Clear</button>
+        @if (saveState() !== 'idle') {
+          <span class="tp-saved" [class.bad]="saveState() === 'error'" role="status"
+            [title]="saveState() === 'error' ? 'Will try again in a moment' : 'Your writing is saved with this class'">
+            {{ saveState() === 'saving' ? 'Saving…' : saveState() === 'saved' ? '✓ Saved' : '⚠ Not saved yet' }}
+          </span>
+        }
         <span class="tp-sep" aria-hidden="true"></span>
         <button type="button" [class.active]="blank()" (click)="toggleBlank()" title="Blank the screen (B)">{{ blank() ? 'Show' : 'Blank' }}</button>
         <button type="button" (click)="openRemote()" title="Use your phone as a remote">📱{{ remotes() ? ' ✓' : '' }}</button>
@@ -93,7 +92,16 @@ export class TeachingPresentComponent {
   private readonly api = inject(Api);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
-  private readonly id = inject(ActivatedRoute).snapshot.paramMap.get('id') ?? '';
+  private readonly route = inject(ActivatedRoute);
+  private readonly id = this.route.snapshot.paramMap.get('id') ?? '';
+  /** The class being taught; created on the first stroke unless continuing one. */
+  private sessionId: string | null = this.route.snapshot.queryParamMap.get('session');
+  private creating: Promise<string> | null = null;
+  /** Slides whose writing changed since it was last saved. */
+  private readonly dirty = new Set<number>();
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private saving: Promise<void> | null = null;
+  protected readonly saveState = signal<'idle' | 'saving' | 'saved' | 'error'>('idle');
   private readonly frame = viewChild<ElementRef<HTMLDivElement>>('frame');
   private readonly canvas = viewChild<ElementRef<HTMLCanvasElement>>('ink');
 
@@ -124,18 +132,54 @@ export class TeachingPresentComponent {
   private followTimer: ReturnType<typeof setTimeout> | undefined;
   private clearSeen: number | null = null;
   private frameRequest = 0;
+  /** The furthest slide (1 = cover) the lecture has been told about; nothing is sent when not clocked in. */
+  private reported = 0;
+  private notInLecture = false;
+  private shownTimer: ReturnType<typeof setTimeout> | undefined;
+
+  private reportShown(): void {
+    const slide = Math.max(this.reported, this.slide() + 1);
+    if (slide <= this.reported) return;
+    this.api.post<{ linked: boolean }>(`teaching/decks/${this.id}/shown`, { slide, total: this.total() }).subscribe({
+      next: r => { if (r.linked) this.reported = slide; else this.notInLecture = true; },
+      error: () => { this.notInLecture = true; },
+    });
+  }
 
   constructor() {
     keepScreenAwake();
-    this.api.get<TeachingDeck>(`teaching/decks/${this.id}`).subscribe({
-      next: d => {
-        this.deck.set(d);
-        this.color.set((d.theme === 'Light' ? LIGHT_INK : DARK_INK)[0]);
-        const state = this.link.state();
-        if (state) this.slide.set(Math.min(state.slide, d.slides.length));
-      },
-      error: e => this.error.set(errorMessage(e)),
+    const opened = (d: TeachingDeck) => {
+      this.deck.set(d);
+      this.color.set((d.theme === 'Light' ? LIGHT_INK : DARK_INK)[0]);
+      const state = this.link.state();
+      if (state) this.slide.set(Math.min(state.slide, d.slides.length));
+    };
+    if (this.sessionId) {
+      // Continuing a class: its slides as they were, and what was already written on them.
+      this.api.get<TeachingClass>(`teaching/decks/${this.id}/sessions/${this.sessionId}`).subscribe({
+        next: c => {
+          for (const [slide, strokes] of Object.entries(c.ink ?? {})) this.ink.set(Number(slide), strokes);
+          opened({ ...c.deck, id: this.id } as TeachingDeck);
+          this.scheduleRedraw();
+        },
+        error: e => this.error.set(errorMessage(e)),
+      });
+    } else {
+      this.api.get<TeachingDeck>(`teaching/decks/${this.id}`).subscribe({ next: opened, error: e => this.error.set(errorMessage(e)) });
+    }
+    // Closing the tab or the window: send what is not saved yet. keepalive lets the request finish after the page goes.
+    const leaving = () => this.sendNow();
+    window.addEventListener('pagehide', leaving);
+    inject(DestroyRef).onDestroy(() => window.removeEventListener('pagehide', leaving));
+
+    // While the teacher is clocked in, the lecture keeps how far into the deck the class got.
+    effect(() => {
+      const shown = this.slide() + 1;
+      if (!this.deck() || shown <= this.reported || this.notInLecture) return;
+      clearTimeout(this.shownTimer);
+      this.shownTimer = setTimeout(() => this.reportShown(), 1500);
     });
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.shownTimer));
 
     // Redraw the ink whenever the slide changes or the slide is resized (window, full screen).
     effect(() => {
@@ -234,21 +278,90 @@ export class TeachingPresentComponent {
   }
 
   protected up(): void {
+    if (!this.drawing) return;
     this.drawing = null;
+    this.changed(this.slide());
   }
 
   protected undo(): void {
-    this.strokes().pop();
+    if (!this.strokes().pop()) return;
     this.inkCount.set(this.strokes().length);
     this.scheduleRedraw();
+    this.changed(this.slide());
   }
 
   /** Wipes the ink on the current slide; from the toolbar it is also sent, so the phone's button stays in step. */
   protected clearInk(fromBoard: boolean): void {
+    const had = (this.ink.get(this.slide())?.length ?? 0) > 0;
     this.ink.set(this.slide(), []);
     this.inkCount.set(0);
     this.scheduleRedraw();
     if (fromBoard) this.link.send('clear');
+    if (had) this.changed(this.slide());
+  }
+
+  // ---- saving the class ----
+
+  private changed(slide: number): void {
+    this.dirty.add(slide);
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => void this.flush(), SAVE_AFTER_MS);
+  }
+
+  private async ensureSession(): Promise<string> {
+    if (this.sessionId) return this.sessionId;
+    this.creating ??= firstValueFrom(this.api.post<TeachingSessionRow>(`teaching/decks/${this.id}/sessions`, {})).then(s => {
+      this.sessionId = s.id;
+      // A reload now continues this class instead of starting another.
+      void this.router.navigate([], { relativeTo: this.route, queryParams: { session: s.id }, replaceUrl: true });
+      return s.id;
+    }).finally(() => (this.creating = null));
+    return this.creating;
+  }
+
+  /** Saves every changed slide, one request per slide. Runs one at a time; a failure is retried a little later. */
+  private async flush(): Promise<void> {
+    clearTimeout(this.saveTimer);
+    while (this.saving) await this.saving;
+    if (!this.dirty.size) return;
+    this.saveState.set('saving');
+    this.saving = (async () => {
+      try {
+        const session = await this.ensureSession();
+        for (const slide of [...this.dirty]) {
+          this.dirty.delete(slide);
+          try {
+            await firstValueFrom(this.api.put(`teaching/decks/${this.id}/sessions/${session}/ink/${slide}`,
+              { strokes: compactStrokes(this.ink.get(slide) ?? []) }));
+          } catch (e) {
+            this.dirty.add(slide);
+            throw e;
+          }
+        }
+        this.saveState.set(this.dirty.size ? 'saving' : 'saved');
+      } catch {
+        this.saveState.set('error');
+        this.saveTimer = setTimeout(() => void this.flush(), 5000);
+      } finally {
+        this.saving = null;
+      }
+    })();
+    await this.saving;
+    if (this.dirty.size && this.saveState() !== 'error') await this.flush();
+  }
+
+  /** The page is going away: hand the unsaved slides to the browser to deliver. Only once the class exists. */
+  private sendNow(): void {
+    if (!this.sessionId || !this.dirty.size) return;
+    const token = decodeURIComponent(document.cookie.split('; ').find(c => c.startsWith('XSRF-TOKEN='))?.slice(11) ?? '');
+    for (const slide of this.dirty) {
+      void fetch(`/api/teaching/decks/${this.id}/sessions/${this.sessionId}/ink/${slide}`, {
+        method: 'PUT', keepalive: true, credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token },
+        body: JSON.stringify({ strokes: compactStrokes(this.ink.get(slide) ?? []) }),
+      }).catch(() => undefined);
+    }
+    this.dirty.clear();
   }
 
   private scheduleRedraw(): void {
@@ -262,46 +375,9 @@ export class TeachingPresentComponent {
   private redraw(): void {
     const canvas = this.canvas()?.nativeElement;
     if (!canvas) return;
-    this.inkCount.set(this.ink.get(this.slide())?.length ?? 0);
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
-    const dpr = window.devicePixelRatio || 1;
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-    }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    for (const s of this.ink.get(this.slide()) ?? []) this.paint(ctx, s, w, h);
-  }
-
-  private paint(ctx: CanvasRenderingContext2D, s: Stroke, w: number, h: number): void {
-    const p = s.points;
-    if (p.length < 2) return;
-    ctx.save();
-    ctx.globalCompositeOperation = s.tool === 'eraser' ? 'destination-out' : 'source-over';
-    ctx.globalAlpha = s.tool === 'highlighter' ? 0.35 : 1;
-    ctx.strokeStyle = s.tool === 'eraser' ? '#000' : s.color;
-    ctx.lineWidth = Math.max(1.5, s.size * w);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(p[0] * w, p[1] * h);
-    if (p.length === 2) {
-      ctx.lineTo(p[0] * w + 0.1, p[1] * h + 0.1);
-    } else {
-      // Smooth the line through the midpoints of the sampled points.
-      for (let i = 2; i < p.length - 2; i += 2) {
-        const mx = ((p[i] + p[i + 2]) / 2) * w;
-        const my = ((p[i + 1] + p[i + 3]) / 2) * h;
-        ctx.quadraticCurveTo(p[i] * w, p[i + 1] * h, mx, my);
-      }
-      ctx.lineTo(p[p.length - 2] * w, p[p.length - 1] * h);
-    }
-    ctx.stroke();
-    ctx.restore();
+    const strokes = this.ink.get(this.slide()) ?? [];
+    this.inkCount.set(strokes.length);
+    drawInk(canvas, strokes);
   }
 
   // ---- screen ----
@@ -316,9 +392,12 @@ export class TeachingPresentComponent {
     else void document.documentElement.requestFullscreen?.().catch(() => undefined);
   }
 
-  protected exit(): void {
+  protected async exit(): Promise<void> {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     this.link.close();
+    // Save the last of the writing before leaving; if the network is down it is retried once by the browser.
+    await this.flush().catch(() => undefined);
+    this.sendNow();
     void this.router.navigate([this.auth.isFaculty() ? '/teacher/teaching' : '/app/teaching'], { queryParams: this.deck() ? { deck: this.id } : {} });
   }
 

@@ -109,13 +109,14 @@ public static class AttendanceEndpoints
     /// <summary>How far back a forgotten class can still be entered.</summary>
     public const int ManualRequestMaxDaysBack = 31;
 
-    public sealed record ClockInRequest(ClockMethod Method, string? Code, double? Latitude, double? Longitude, double? Accuracy, Guid? SubjectId);
+    public sealed record ClockInRequest(ClockMethod Method, string? Code, double? Latitude, double? Longitude, double? Accuracy, Guid? SubjectId, List<Guid>? CourseIds = null);
     /// <param name="EndTime">"HH:mm" on the class's date, when the class ended earlier than now. Optional.</param>
-    public sealed record ClockOutRequest(ClockMethod Method, string? Code, double? Latitude, double? Longitude, double? Accuracy, string? Topic, string? EndTime = null);
+    public sealed record ClockOutRequest(ClockMethod Method, string? Code, double? Latitude, double? Longitude, double? Accuracy, string? Topic, string? EndTime = null,
+        string? Homework = null, List<Guid>? ChapterIds = null);
     public sealed record SettingsRequest(double? Latitude, double? Longitude, int RadiusMeters, int? MaxClassMinutes = null, bool? AutoApprovePackageClasses = null);
     public sealed record StopRequest(string? EndTime);
     public sealed record EndTimeRequest(string? EndTime, string? Topic);
-    public sealed record ManualRequest(DateOnly? Date, string? StartTime, string? EndTime, Guid? SubjectId, string? Topic, string? Reason);
+    public sealed record ManualRequest(DateOnly? Date, string? StartTime, string? EndTime, Guid? SubjectId, string? Topic, string? Reason, List<Guid>? CourseIds = null);
 
     public static void MapAttendanceEndpoints(this RouteGroupBuilder academy)
     {
@@ -296,7 +297,18 @@ public static class AttendanceEndpoints
             .Select(t => new { t.Latitude, t.GeofenceRadiusMeters, t.MaxClassMinutes }).FirstAsync(ct);
         var running = await db.FacultyClocks.AsNoTracking()
             .Where(c => c.FacultyId == faculty.Id && c.OutAtUtc == null)
-            .Select(c => new { c.Id, c.InAtUtc, c.InMethod, SubjectName = c.Subject != null ? c.Subject.Name : null })
+            .Select(c => new
+            {
+                c.Id, c.InAtUtc, c.InMethod, SubjectName = c.Subject != null ? c.Subject.Name : null,
+                // The lecture this clock-in started: its courses and whether the roll has been taken.
+                Lecture = db.Lectures.Where(l => l.ClockId == c.Id).Select(l => new
+                {
+                    l.Id,
+                    RollTaken = l.RollTakenAtUtc != null,
+                    Courses = db.LectureCourses.Where(x => x.LectureId == l.Id)
+                        .Select(x => db.Courses.Where(k => k.Id == x.CourseId).Select(k => k.Name).FirstOrDefault()).ToList()
+                }).FirstOrDefault()
+            })
             .FirstOrDefaultAsync(ct);
         var needsEndTime = await db.FacultyClocks.AsNoTracking()
             .Where(c => c.FacultyId == faculty.Id && c.OutMethod == ClockMethod.Auto && c.SessionId == null)
@@ -366,6 +378,8 @@ public static class AttendanceEndpoints
         if (request.SubjectId is { } subjectId
             && !await db.FacultySubjects.AnyAsync(l => l.FacultyId == faculty.Id && l.SubjectId == subjectId, ct))
             return ApiResults.Bad("Pick one of the subjects you teach.");
+        var (courses, courseError) = await LectureEndpoints.CheckCoursesAsync(db, request.CourseIds, ct);
+        if (courseError is not null) return courseError;
 
         var (proof, error) = await CheckProofAsync(db, currentUser.TenantId!.Value, request.Method, request.Code, request.Latitude, request.Longitude, request.Accuracy, ct);
         if (error is not null) return error;
@@ -389,6 +403,8 @@ public static class AttendanceEndpoints
                 InDistanceMeters = proof.Distance
             };
             db.FacultyClocks.Add(clock);
+            // The clock-in is also the start of a lecture: which courses, and later the roll and the slides.
+            LectureEndpoints.StartForClock(db, clock, courses!);
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { clock.Id, clock.InAtUtc, clock.InMethod });
         }, ct);
@@ -424,7 +440,9 @@ public static class AttendanceEndpoints
             clock.OutLongitude = proof.Longitude;
             clock.OutAccuracyMeters = proof.Accuracy;
             clock.OutDistanceMeters = proof.Distance;
-            return Results.Ok(await FinishAsync(db, clock, request.Topic, note, ct));
+            var finished = await FinishAsync(db, clock, request.Topic, note, ct);
+            await LectureEndpoints.AfterClockOutAsync(db, clock.Id, request.Homework, request.ChapterIds, ct);
+            return Results.Ok(finished);
         }, ct);
     }
 
@@ -474,6 +492,8 @@ public static class AttendanceEndpoints
         if (request.SubjectId is { } subjectId
             && !await db.FacultySubjects.AnyAsync(l => l.FacultyId == faculty.Id && l.SubjectId == subjectId, ct))
             return ApiResults.Bad("Pick one of the subjects you teach.");
+        var (courses, courseError) = await LectureEndpoints.CheckCoursesAsync(db, request.CourseIds, ct);
+        if (courseError is not null) return courseError;
 
         return await db.InTransactionAsync<IResult>(async () =>
         {
@@ -503,6 +523,7 @@ public static class AttendanceEndpoints
                 Reason = request.Reason!.Trim()
             };
             db.FacultyClocks.Add(clock);
+            LectureEndpoints.StartForClock(db, clock, courses!);
             return Results.Ok(await FinishAsync(db, clock, request.Topic, $"Manual request — forgot to clock in: {clock.Reason}", ct));
         }, ct);
     }
@@ -519,6 +540,8 @@ public static class AttendanceEndpoints
         var minutes = (int)Math.Floor((end - clock.InAtUtc).TotalMinutes);
         if (minutes < 1)
         {
+            var lecture = await db.Lectures.FirstOrDefaultAsync(l => l.ClockId == clock.Id, ct);
+            if (lecture is not null) db.Lectures.Remove(lecture);
             db.FacultyClocks.Remove(clock);
             await db.SaveChangesAsync(ct);
             return new { cancelled = true, minutes = 0, amount = 0m, review = (SessionReview?)null };
@@ -563,6 +586,7 @@ public static class AttendanceEndpoints
         };
         db.FacultySessions.Add(session);
         clock.SessionId = session.Id;
+        await LectureEndpoints.FinishForClockAsync(db, clock, end, topic, ct);
         await db.SaveChangesAsync(ct);
         return new { cancelled = false, minutes = recorded, amount = session.Amount, review = (SessionReview?)session.Review };
     }

@@ -1,9 +1,11 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, EnvironmentInjector, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { UI } from '../../shared/ui';
-import { StudentNote, StudentNoteRow } from '../teaching/teaching-model';
+import { TeachingInkedSlideComponent } from '../teaching/teaching-ink';
+import { StudentClass, StudentClassRow, StudentNote, StudentNoteRow } from '../teaching/teaching-model';
+import { downloadPdf, pdfName } from '../teaching/teaching-pdf';
 import { downloadPptx } from '../teaching/teaching-pptx';
 import { TeachingSlideComponent } from '../teaching/teaching-slide';
 
@@ -63,10 +65,13 @@ export class StudentNotesComponent {
   }
 }
 
-/** One shared presentation, slide after slide, with answers when the teacher shared them. */
+/**
+ * One shared presentation, slide after slide, with answers when the teacher shared them. Classes the teacher
+ * shared show the same slides with what the teacher wrote on them in class.
+ */
 @Component({
   selector: 'app-student-note',
-  imports: [UI, RouterLink, TeachingSlideComponent],
+  imports: [UI, RouterLink, TeachingSlideComponent, TeachingInkedSlideComponent],
   template: `
     @if (error()) { <div class="alert" role="alert">{{ error() }}</div> }
     <a class="text-button" routerLink="/student/notes">← All notes</a>
@@ -77,21 +82,52 @@ export class StudentNotesComponent {
           <h1>{{ n.title }}</h1>
           <p>{{ n.slides.length }} slides{{ n.shareAnswers ? ' with answers' : '' }} · updated {{ n.updatedAtUtc | day }}</p>
         </div>
-        <button type="button" class="primary" [disabled]="exporting()" (click)="download()">{{ exporting() ? 'Preparing…' : '⤓ Download' }}</button>
-      </div>
-      <div class="sn-slides">
-        <app-teaching-slide [deck]="n" [index]="-1" [academyName]="academyName()" [logoUrl]="logoUrl()" />
-        @for (s of n.slides; track $index; let i = $index) {
-          <app-teaching-slide [deck]="n" [index]="i" [academyName]="academyName()" [logoUrl]="logoUrl()" />
-          @if (s.answer) {
-            <details class="sn-answer"><summary>Show answer</summary><p>{{ s.answer }}</p></details>
+        <div class="button-row tight">
+          <button type="button" class="primary" [disabled]="!!pdfProgress() || loadingClass()" (click)="downloadPdf()">{{ pdfProgress() || '⤓ PDF' }}</button>
+          @if (!lesson()) {
+            <button type="button" class="secondary" [disabled]="exporting()" (click)="download()">{{ exporting() ? 'Preparing…' : '⤓ PowerPoint' }}</button>
           }
-        }
+        </div>
       </div>
+      @if (n.classes.length) {
+        <div class="sn-tabs" role="tablist" aria-label="Slides or a class">
+          <button type="button" role="tab" [attr.aria-selected]="!lesson()" [class.active]="!lesson() && !loadingClass()" (click)="showSlides()">Slides</button>
+          @for (c of n.classes; track c.id) {
+            <button type="button" role="tab" [attr.aria-selected]="lesson()?.session?.id === c.id" [class.active]="lesson()?.session?.id === c.id" (click)="openClass(c)">
+              ✍ {{ classLabel(c) }}
+            </button>
+          }
+        </div>
+      }
+      @if (lesson(); as c) {
+        <p class="muted small">The slides as your teacher taught them, with what they wrote in class.</p>
+        <div class="sn-slides">
+          <app-teaching-inked-slide [deck]="c.deck" [index]="-1" [academyName]="academyName()" [logoUrl]="logoUrl()" [strokes]="c.ink[0]" />
+          @for (s of c.deck.slides; track $index; let i = $index) {
+            <app-teaching-inked-slide [deck]="c.deck" [index]="i" [academyName]="academyName()" [logoUrl]="logoUrl()" [strokes]="c.ink[i + 1]" />
+            @if (s.answer) {
+              <details class="sn-answer"><summary>Show answer</summary><p>{{ s.answer }}</p></details>
+            }
+          }
+        </div>
+      } @else {
+        <div class="sn-slides">
+          <app-teaching-slide [deck]="n" [index]="-1" [academyName]="academyName()" [logoUrl]="logoUrl()" />
+          @for (s of n.slides; track $index; let i = $index) {
+            <app-teaching-slide [deck]="n" [index]="i" [academyName]="academyName()" [logoUrl]="logoUrl()" />
+            @if (s.answer) {
+              <details class="sn-answer"><summary>Show answer</summary><p>{{ s.answer }}</p></details>
+            }
+          }
+        </div>
+      }
     }
   `,
   styles: [`
     .sn-slides { display: grid; gap: 14px; max-width: 900px; }
+    .sn-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+    .sn-tabs button { border: 1px solid #d8d6f5; background: #fff; color: #3b3f58; border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .sn-tabs button.active { background: #5147df; border-color: #5147df; color: #fff; }
     .sn-answer { margin-top: -6px; background: #fff7e0; border-radius: 10px; padding: 10px 14px; }
     .sn-answer summary { cursor: pointer; font-weight: 700; color: #6a5310; }
     .sn-answer p { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.5; }
@@ -103,12 +139,54 @@ export class StudentNoteComponent {
   protected readonly note = signal<StudentNote | null>(null);
   protected readonly error = signal('');
   protected readonly exporting = signal(false);
+  protected readonly pdfProgress = signal('');
+  /** The shared class on screen; null shows the plain slides. */
+  protected readonly lesson = signal<StudentClass | null>(null);
+  protected readonly loadingClass = signal(false);
   protected readonly academyName = computed(() => this.auth.tenant()?.name ?? '');
   protected readonly logoUrl = computed(() => this.auth.tenant()?.logoUrl ?? null);
+  private readonly injector = inject(EnvironmentInjector);
+  private readonly id = inject(ActivatedRoute).snapshot.paramMap.get('id');
 
   constructor() {
-    const id = inject(ActivatedRoute).snapshot.paramMap.get('id');
-    this.api.get<StudentNote>(`me/student/notes/${id}`).subscribe({ next: n => this.note.set(n), error: e => this.error.set(errorMessage(e)) });
+    this.api.get<StudentNote>(`me/student/notes/${this.id}`).subscribe({ next: n => this.note.set(n), error: e => this.error.set(errorMessage(e)) });
+  }
+
+  protected classLabel(c: StudentClassRow): string {
+    const when = new Date(c.createdAtUtc).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    return c.title ? `${c.title} (${when})` : `Class of ${when}`;
+  }
+
+  protected showSlides(): void {
+    this.lesson.set(null);
+  }
+
+  protected openClass(c: StudentClassRow): void {
+    this.loadingClass.set(true);
+    this.error.set('');
+    this.api.get<StudentClass>(`me/student/notes/${this.id}/classes/${c.id}`).subscribe({
+      next: l => { this.lesson.set(l); this.loadingClass.set(false); },
+      error: e => { this.loadingClass.set(false); this.error.set(errorMessage(e)); },
+    });
+  }
+
+  /** The slides on screen as a PDF: the plain slides, or the class with the teacher's writing. */
+  protected async downloadPdf(): Promise<void> {
+    const n = this.note();
+    if (!n) return;
+    const l = this.lesson();
+    this.pdfProgress.set('Making PDF…');
+    try {
+      await downloadPdf(l?.deck ?? n, {
+        academy: { name: this.academyName(), logoUrl: this.logoUrl() }, injector: this.injector,
+        fileName: pdfName(n.title, l ? this.classLabel(l.session) : ''), ink: l?.ink, answers: l ? l.shareAnswers : n.shareAnswers,
+        onProgress: (done, total) => this.pdfProgress.set(`Making PDF… ${done}/${total}`),
+      });
+    } catch {
+      this.error.set('The PDF could not be made. Please try again.');
+    } finally {
+      this.pdfProgress.set('');
+    }
   }
 
   protected async download(): Promise<void> {

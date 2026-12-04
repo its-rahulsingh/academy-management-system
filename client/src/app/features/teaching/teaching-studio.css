@@ -57,3 +57,31 @@
 .ts-shared { padding: 0 14px; font-size: 12px; font-weight: 700; color: #2f7d5b; }
 .ts-courses { display: grid; gap: 2px; max-height: 180px; overflow-y: auto; margin-bottom: 6px; }
 .ts-publish { width: 100%; margin-top: 8px; }
+
+.ts-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ts-status.low { background: #fff7e0; color: #6a5310; border-color: #f0dc9c; }
+.ts-settings { margin-bottom: 16px; }
+.ts-settings h2 { margin: 0 0 4px; font-size: 16px; }
+.ts-tiers { border: 0; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.ts-tiers legend { font-weight: 700; font-size: 13px; margin-bottom: 6px; padding: 0; }
+.ts-tier { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border: 1px solid #dfe3ec; border-radius: 12px; cursor: pointer; background: #fff; }
+.ts-tier input { position: absolute; opacity: 0; pointer-events: none; }
+.ts-tier.active { border-color: #5147df; box-shadow: 0 0 0 2px rgb(81 71 223 / .18); }
+.ts-tier:has(input:focus-visible) { outline: 2px solid #5147df; outline-offset: 2px; }
+.ts-tier.off { opacity: .5; cursor: not-allowed; }
+.ts-tier small { color: #6d7186; font-size: 12px; line-height: 1.4; }
+.ts-cost { margin-top: 4px; font-size: 12px; font-weight: 700; color: #2f7d5b; }
+.ts-cost.over { color: #b3261e; }
+.ts-shortfall { margin-top: 14px; padding: 14px; border-radius: 12px; background: #fff4f2; border: 1px solid #f3c7bf; display: grid; gap: 10px; }
+.ts-shortfall small { color: #6d4a44; }
+.ts-shortfall-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Classes taught from a deck */
+.ts-classes { margin-top: 16px; }
+.ts-classes h3 { margin: 0 0 4px; font-size: 15px; }
+.ts-class { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid #edf0f5; }
+.ts-class-name { flex: 1; min-width: 200px; display: flex; flex-direction: column; }
+.ts-class-name small { font-size: 12px; color: #6d7186; }
+.ts-class .check { margin: 0; }
+.ts-only-ink { margin: 0 0 12px; }
+.ts-class-slides { display: grid; gap: 14px; max-width: 980px; }

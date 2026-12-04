@@ -43,6 +43,7 @@ internal sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         e.Property(x => x.CheckInSecret).HasMaxLength(64);
         e.Property(x => x.EmailSenderName).HasMaxLength(100);
         e.Property(x => x.ReplyToEmail).HasMaxLength(Columns.Email);
+        e.Property(x => x.AiDefaultTier).HasMaxLength(20);
     }
 }
 
@@ -70,6 +71,8 @@ internal sealed class PlanConfiguration : IEntityTypeConfiguration<Plan>
         e.Property(x => x.Price).IsMoney();
         e.Property(x => x.Currency).HasMaxLength(3).IsFixedLength();
         e.Property(x => x.Interval).IsEnumText();
+        e.Property(x => x.AiTiers).HasMaxLength(60);
+        e.Property(x => x.AiTopUpPrice).IsMoney();
     }
 }
 
@@ -101,7 +104,8 @@ internal sealed class SubscriptionInvoiceConfiguration : IEntityTypeConfiguratio
         e.HasIndex(x => new { x.Status, x.DueOn });
         e.HasIndex(x => x.ProviderOrderId);
         // One live invoice per period makes invoice generation safe to retry and to run on several servers.
-        e.HasIndex(x => new { x.SubscriptionId, x.PeriodStart }).IsUnique().HasFilter("status <> 'Void'");
+        // AI credit top-ups are bills of their own, outside the periods.
+        e.HasIndex(x => new { x.SubscriptionId, x.PeriodStart }).IsUnique().HasFilter("status <> 'Void' AND ai_credits IS NULL");
         e.Property(x => x.InvoiceNumber).HasMaxLength(30);
         e.Property(x => x.PlanName).HasMaxLength(Columns.Name);
         e.Property(x => x.Amount).IsMoney();

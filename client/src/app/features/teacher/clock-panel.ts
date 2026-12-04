@@ -1,6 +1,8 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Api, FormState, Notify, errorMessage } from '../../core/api';
-import { ClockMethod, ClockResult, ClockStatus } from '../../core/models';
+import { ClockMethod, ClockResult, ClockStatus, LectureChapters, LectureOptions, MyLecture } from '../../core/models';
+import { RollCallComponent } from '../lectures/roll-call';
+import { NgTemplateOutlet } from '@angular/common';
 import { Ticker, stopwatch, timeOfDay } from '../../shared/clock';
 import { QrScannerComponent, checkInCodeFrom } from '../../shared/qr-scanner';
 import { UI, today } from '../../shared/ui';
@@ -30,7 +32,7 @@ function locationError(error: unknown): string {
  */
 @Component({
   selector: 'app-clock-panel',
-  imports: [UI, QrScannerComponent],
+  imports: [UI, QrScannerComponent, RollCallComponent, NgTemplateOutlet],
   template: `
     @if (status(); as s) {
       @for (n of s.needsEndTime; track n.id) {
@@ -50,9 +52,15 @@ function locationError(error: unknown): string {
             <small>IN CLASS{{ r.subjectName ? ' · ' + r.subjectName.toUpperCase() : '' }}</small>
             <strong class="clock-timer" aria-live="off">{{ stopwatch(ticker.since(r.inAtUtc)) }}</strong>
             <span>Started {{ timeOfDay(r.inAtUtc) }} · {{ r.inMethod === 'Qr' ? 'checked in by QR' : 'checked in by location' }}</span>
+            @if (r.lecture?.courses?.length) { <span>{{ r.lecture!.courses.join(', ') }}</span> }
           </div>
           <button type="button" class="clock-button out" (click)="open('out')">■ Clock out</button>
         </section>
+        @if (r.lecture; as l) {
+          <button type="button" class="secondary wide roll-button" [class.done]="l.rollTaken" (click)="rollFor.set(l.id)">
+            {{ l.rollTaken ? '✓ Attendance taken — tap to correct' : '👥 Take attendance' }}
+          </button>
+        }
       } @else {
         <section class="clock-card">
           <div class="clock-main">
@@ -69,6 +77,21 @@ function locationError(error: unknown): string {
       @if (s.canClockIn) {
         <button type="button" class="text-button forgot-link" (click)="openRequest()">Forgot to clock in for a class? Tell the academy →</button>
       }
+      @if (pendingRolls().length) {
+        <section class="roll-pending" aria-label="Attendance not taken">
+          <small>ATTENDANCE NOT TAKEN</small>
+          @for (l of pendingRolls(); track l.id) {
+            <div class="roll-pending-row">
+              <span>{{ dayOf(l.startAtUtc) }}, {{ timeOfDay(l.startAtUtc) }}{{ l.subjectName ? ' · ' + l.subjectName : '' }}{{ l.courses.length ? ' · ' + l.courses.join(', ') : '' }}</span>
+              <button type="button" class="table-action" (click)="rollFor.set(l.id)">Take attendance</button>
+            </div>
+          }
+        </section>
+      }
+    }
+
+    @if (rollFor(); as id) {
+      <app-roll-call [lectureId]="id" (closed)="rollFor.set(null)" (saved)="rollSaved($event)" />
     }
 
     @if (mode(); as m) {
@@ -83,9 +106,26 @@ function locationError(error: unknown): string {
               }
             </select>
           }
+          @if (m === 'in' && suggestedAt()) {
+            <p class="suggest-note">📅 Picked from the timetable: your {{ suggestedAt() }} class.</p>
+          }
+          @if (m === 'in' && courses().length) {
+            <ng-container *ngTemplateOutlet="coursePicker" />
+          }
           @if (m === 'out') {
             <label for="clockTopic">What did you teach? (optional)</label>
             <input id="clockTopic" [(ngModel)]="topic" maxlength="200" placeholder="e.g. Batch A — Thermodynamics" />
+            @if (chapters().length) {
+              <label>Chapters covered</label>
+              <div class="chapter-picks">
+                @for (c of chapters(); track c.id) {
+                  <label class="check"><input type="checkbox" [checked]="chapterIds().includes(c.id)" (change)="toggleChapter(c.id)" />
+                    {{ c.title }}@if (c.doneBefore) { <small class="muted"> · done before</small> }</label>
+                }
+              </div>
+            }
+            <label for="clockHomework">Homework (optional)</label>
+            <textarea id="clockHomework" rows="2" [(ngModel)]="homework" maxlength="1000" placeholder="e.g. Exercise 5.2, questions 1–10"></textarea>
             @if (overLimit() || endTimeOpen()) {
               <div class="late-box">
                 @if (overLimit()) {
@@ -152,6 +192,9 @@ function locationError(error: unknown): string {
           <div><label for="reqStart">Started at *</label><input id="reqStart" type="time" [(ngModel)]="req.startTime" /></div>
           <div><label for="reqEnd">Ended at *</label><input id="reqEnd" type="time" [(ngModel)]="req.endTime" /></div>
         </div>
+        @if (courses().length) {
+          <ng-container *ngTemplateOutlet="coursePicker" />
+        }
         @if (subjects().length) {
           <label for="reqSubject">Subject</label>
           <select id="reqSubject" [(ngModel)]="req.subjectId">
@@ -167,7 +210,27 @@ function locationError(error: unknown): string {
         <input id="reqReason" [(ngModel)]="req.reason" maxlength="500" placeholder="e.g. Phone battery was dead" />
       </app-modal>
     }
+
+    <ng-template #coursePicker>
+      <label>Which courses (batches) are you teaching?</label>
+      <div class="course-picks">
+        @for (c of courses(); track c.id) {
+          <label class="check"><input type="checkbox" [checked]="courseIds().includes(c.id)" (change)="toggleCourse(c.id)" /> {{ c.name }}</label>
+        }
+      </div>
+    </ng-template>
   `,
+  styles: [`
+    .course-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 12px; margin-bottom: 10px; }
+    .roll-button { margin: -4px 0 12px; }
+    .suggest-note { margin: 0 0 8px; font-size: 13px; color: #17784c; background: #e5f6ee; border-radius: 8px; padding: 6px 10px; }
+    .chapter-picks { display: grid; gap: 2px; max-height: 180px; overflow: auto; margin-bottom: 8px; }
+    .roll-button.done { color: #17784c; }
+    .roll-pending { background: #fff8e6; border: 1px solid #f3dfa6; border-radius: 12px; padding: 10px 14px; margin: 10px 0; }
+    .roll-pending small { font-size: 11px; font-weight: 800; letter-spacing: .06em; color: #8a5a00; }
+    .roll-pending-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; font-size: 13px; border-top: 1px solid #f3e6c2; }
+    .roll-pending-row:first-of-type { border-top: 0; }
+  `],
 })
 export class ClockPanelComponent {
   private readonly api = inject(Api);
@@ -200,9 +263,61 @@ export class ClockPanelComponent {
   protected readonly ending = new FormState();
   protected readonly request = new FormState();
   protected req = { date: today(), startTime: '', endTime: '', subjectId: '', topic: '', reason: '' };
+  /** The academy's courses, to say which batches are in the class. */
+  protected readonly courses = signal<{ id: string; name: string }[]>([]);
+  protected readonly courseIds = signal<string[]>([]);
+  /** The teacher's lectures of the last week. */
+  private readonly mine = signal<MyLecture[]>([]);
+  protected readonly pendingRolls = computed(() => {
+    const runningLecture = this.status()?.running?.lecture?.id;
+    return this.mine().filter(l => !l.rollTaken && l.id !== runningLecture && l.courses.length).slice(0, 5);
+  });
+  protected readonly rollFor = signal<string | null>(null);
+  /** The timetable class picked at clock-in, e.g. "9:00–10:00". */
+  protected readonly suggestedAt = signal('');
+  /** Syllabus chapters the running lecture can cover, and those ticked at clock-out. */
+  protected readonly chapters = signal<LectureChapters['chapters']>([]);
+  protected readonly chapterIds = signal<string[]>([]);
+  protected homework = '';
 
   constructor() {
     this.load();
+    this.api.get<LectureOptions>('lectures/options').subscribe({ next: o => this.courses.set(o.courses), error: () => this.courses.set([]) });
+  }
+
+  protected toggleChapter(id: string): void {
+    this.chapterIds.update(list => (list.includes(id) ? list.filter(x => x !== id) : [...list, id]));
+  }
+
+  /** At clock-in the timetable says which courses and subject this teacher has now. */
+  private applySuggestion(): void {
+    this.suggestedAt.set('');
+    this.api.get<LectureOptions>('lectures/options').subscribe({
+      next: o => {
+        this.courses.set(o.courses);
+        const s = o.suggested;
+        if (!s || this.mode() !== 'in') return;
+        this.courseIds.set(s.courseIds.filter(id => o.courses.some(c => c.id === id)));
+        if (s.subjectId && this.subjects().some(x => x.id === s.subjectId)) this.subjectId = s.subjectId;
+        this.suggestedAt.set(`${s.startTime}–${s.endTime}`);
+      },
+      error: () => undefined,
+    });
+  }
+
+  private loadChapters(): void {
+    this.chapters.set([]);
+    this.chapterIds.set([]);
+    const lecture = this.status()?.running?.lecture?.id;
+    if (!lecture) return;
+    this.api.get<LectureChapters>(`lectures/${lecture}/chapters`).subscribe({
+      next: c => {
+        this.chapters.set(c.chapters);
+        this.chapterIds.set(c.chapters.filter(x => x.covered).map(x => x.id));
+        this.homework = c.homework;
+      },
+      error: () => this.chapters.set([]),
+    });
   }
 
   load(): void {
@@ -213,6 +328,28 @@ export class ClockPanelComponent {
       },
       error: e => this.notify.success(errorMessage(e)),
     });
+    this.api.get<MyLecture[]>('lectures/mine').subscribe({ next: l => this.mine.set(l), error: () => this.mine.set([]) });
+  }
+
+  /** The batches picked last time are picked again: a teacher usually has the same ones. */
+  private lastCourses(): string[] {
+    try {
+      const saved = JSON.parse(localStorage.getItem('academyflow.lectureCourses') ?? '[]') as string[];
+      return saved.filter(id => this.courses().some(c => c.id === id));
+    } catch {
+      return [];
+    }
+  }
+
+  protected toggleCourse(id: string): void {
+    this.courseIds.update(list => (list.includes(id) ? list.filter(x => x !== id) : [...list, id]));
+    try { localStorage.setItem('academyflow.lectureCourses', JSON.stringify(this.courseIds())); } catch { /* private window */ }
+  }
+
+  protected rollSaved(r: { present: number; late: number; absent: number }): void {
+    this.rollFor.set(null);
+    this.notify.success(`Attendance saved: ${r.present + r.late} present${r.late ? ` (${r.late} late)` : ''}, ${r.absent} absent`);
+    this.load();
   }
 
   /** Opens the clock-in or clock-out dialog; the page's floating button calls this too. */
@@ -221,13 +358,17 @@ export class ClockPanelComponent {
     if (m === 'in' && !this.status()?.canClockIn) return;
     const subjects = this.subjects();
     this.subjectId = subjects.length === 1 ? subjects[0].id : '';
+    this.courseIds.set(this.courses().length === 1 ? [this.courses()[0].id] : this.lastCourses());
     this.topic = '';
+    this.homework = '';
     this.endTime = '';
     this.endTimeOpen.set(false);
     this.error.set('');
     this.cameraFailed.set(false);
     this.step.set('choose');
     this.mode.set(m);
+    if (m === 'in') this.applySuggestion();
+    else this.loadChapters();
   }
 
   protected close(): void {
@@ -260,8 +401,8 @@ export class ClockPanelComponent {
     if (!m) return;
     this.step.set('sending');
     const body = m === 'in'
-      ? { method, ...proof, subjectId: this.subjectId || null }
-      : { method, ...proof, topic: this.topic, endTime: this.endTime || null };
+      ? { method, ...proof, subjectId: this.subjectId || null, courseIds: this.courseIds() }
+      : { method, ...proof, topic: this.topic, endTime: this.endTime || null, homework: this.homework, chapterIds: this.chapters().length ? this.chapterIds() : null };
     this.api.post<ClockResult | { inAtUtc: string }>(`me/faculty/clock/${m}`, body).subscribe({
       next: result => {
         this.mode.set(null);
@@ -300,6 +441,7 @@ export class ClockPanelComponent {
   protected openRequest(): void {
     const subjects = this.subjects();
     this.req = { date: today(), startTime: '', endTime: '', subjectId: subjects.length === 1 ? subjects[0].id : '', topic: '', reason: '' };
+    this.courseIds.set(this.lastCourses());
     this.request.show();
   }
 
@@ -308,14 +450,14 @@ export class ClockPanelComponent {
     if (!r.date || !r.startTime || !r.endTime) return this.request.fail('Enter the date, and when the class started and ended.');
     if (r.endTime <= r.startTime) return this.request.fail('The end time must be after the start time.');
     if (!r.reason.trim()) return this.request.fail('Say why the class was not clocked in.');
-    this.request.submit(this.api.post<ClockResult>('me/faculty/clock/request', { ...r, subjectId: r.subjectId || null }), result => {
+    this.request.submit(this.api.post<ClockResult>('me/faculty/clock/request', { ...r, subjectId: r.subjectId || null, courseIds: this.courseIds() }), result => {
       this.notify.success(`${result.minutes} min sent to the academy for approval`);
       this.changed.emit();
     });
   }
 
   private message(mode: 'in' | 'out', method: ClockMethod, result: ClockResult | { inAtUtc: string }): string {
-    if (mode === 'in') return method === 'Qr' ? 'Clocked in — your class timer has started' : 'Clocked in by location — your class timer has started';
+    if (mode === 'in') return (method === 'Qr' ? 'Clocked in' : 'Clocked in by location') + (this.courseIds().length ? ' — take attendance when the class settles' : ' — your class timer has started');
     const r = result as ClockResult;
     if (r.cancelled) return 'Clock-in cancelled: the class was under a minute';
     if (this.endTime) return `Clocked out — ${r.minutes} min, with the end time you entered, sent for approval`;

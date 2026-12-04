@@ -408,6 +408,16 @@ public static class EmailTemplates
             + "To upgrade, sign in and open Subscription, or reply to this email.\n");
     }
 
+    public static (string Subject, string Body) AiCreditsLow(string academy, string left, int monthly) => (
+        $"{academy} is running low on AI credits",
+        $"Hello,\n\n{academy} has about {left} AI credits left this month, out of the {monthly} in its plan. Teaching Studio uses them each time a teacher converts notes into slides with AI.\n\n"
+        + "When they run out, teachers can still make slides with the built-in rules, and the monthly credits start again on the 1st. "
+        + "To keep using AI before then, sign in and open Subscription to buy more credits, or choose the Quick model, which uses far fewer.\n");
+
+    public static (string Subject, string Body) AiCreditsPaid(string academy, string number, string amount, int credits) => (
+        $"Payment received for invoice {number}",
+        $"Hello,\n\nWe received {amount} for invoice {number}. {credits:N0} AI credits have been added to {academy}. They stay until they are used.\n\nThank you.\n");
+
     public static (string Subject, string Body) InvoicePaid(string academy, string number, string amount, DateOnly paidThrough) => (
         $"Payment received for invoice {number}",
         $"Hello,\n\nWe received {amount} for invoice {number}. The subscription for {academy} is now active through {paidThrough:dd MMM yyyy}.\n\nThank you.\n");

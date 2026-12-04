@@ -41,23 +41,26 @@ public static class TeachingStudio
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
     public sealed record ConvertRequest(
-        string? Title, string? Subject, string? ClassName, string? Notes, string? FileName, string? FileDataUrl, bool UseAi = true);
+        string? Title, string? Subject, string? ClassName, string? Notes, string? FileName, string? FileDataUrl, bool UseAi = true,
+        string? Tier = null);
 
     public sealed record SaveRequest(
         string? Title, string? Subject, string? ClassName, string? Pattern, string? Accent, string? Theme, List<TeachingSlide>? Slides);
 
     public sealed record PublishRequest(List<Guid>? CourseIds, bool ShareAnswers);
 
-    /// <summary>This month's AI conversions against the plan's allowance. A null limit is unlimited.</summary>
-    public sealed record AiAllowance(int? Limit, int Used)
-    {
-        public bool Left => Limit is not { } max || Used < max;
-    }
+    /// <summary>What the teacher is about to convert, to price it before uploading.</summary>
+    public sealed record EstimateRequest(int Chars, int PdfPages, bool Photo);
+
+    /// <summary>The academy's AI choices, set by its Super Admins and Admins.</summary>
+    public sealed record AiSettingsRequest(string? DefaultTier, int? TeacherMonthlyCap);
 
     public static void MapTeachingStudioEndpoints(this RouteGroupBuilder academy)
     {
         var group = academy.MapGroup("/teaching").RequirePermission(Permissions.TeachingStudio);
         group.MapGet("/status", Status);
+        group.MapPost("/estimate", Estimate);
+        group.MapPut("/ai-settings", SaveAiSettings);
         group.MapGet("/decks", List);
         group.MapGet("/decks/{id:guid}", Get);
         group.MapPost("/decks", Convert).WithMetadata(new RequestSizeLimitAttribute(16_000_000));
@@ -72,6 +75,7 @@ public static class TeachingStudio
         var notes = academy.MapGroup("/me/student/notes").RequirePermission(Permissions.StudentPortal);
         notes.MapGet("", StudentNotes);
         notes.MapGet("/{id:guid}", StudentNote);
+        group.MapTeachingSessionEndpoints(notes);
     }
 
     /// <summary>Each subject's default look: the label on its slides and its accent colour.</summary>
@@ -86,30 +90,54 @@ public static class TeachingStudio
         _ => ("QUESTION", "#f3c86b")
     };
 
-    private static async Task<IResult> Status(NotesAi ai, AcademyDbContext db, IConfiguration config, CancellationToken ct)
+    private static async Task<IResult> Status(NotesAi ai, AiCreditService credits, AiCatalog catalog, ICurrentUser user, CancellationToken ct)
     {
-        var allowance = await AllowanceAsync(db, config, ct);
+        var b = await credits.BalanceAsync(user.UserId, ct);
         return Results.Ok(new
         {
             aiEnabled = ai.Enabled,
-            aiLimit = allowance.Limit,
-            aiUsed = allowance.Used,
+            credits = new
+            {
+                monthly = b.Monthly, monthlyUsed = Round(b.MonthlyUsed), topUp = Round(b.TopUp), debt = Round(b.Debt), held = Round(b.Held),
+                available = b.Available is { } a ? Round(a) : (decimal?)null,
+                teacherCap = b.TeacherCap, teacherUsed = Round(b.TeacherUsed), topUpCredits = b.TopUpCredits
+            },
+            defaultTier = b.DefaultTier,
+            tiers = AiCatalog.Tiers.Select(t => new { t.Key, t.Label, t.Blurb, allowed = b.Tiers.Contains(t.Key), typical = Typical(catalog, t) }),
+            canManage = CanManage(user),
             maxFileMb = MaxFileBytes / (1024 * 1024),
             maxSlides = MaxSlides
         });
     }
 
-    /// <summary>
-    /// The academy's AI allowance comes from its plan (set by the platform owner). An academy without a subscription
-    /// falls back to the Teaching:MonthlyAiConversions setting. Months run in India time, like the other plan limits.
-    /// </summary>
-    public static async Task<AiAllowance> AllowanceAsync(AcademyDbContext db, IConfiguration config, CancellationToken ct)
+    private static decimal Round(decimal credits) => decimal.Round(credits, 1, MidpointRounding.AwayFromZero);
+
+    /// <summary>What a typical 20-question typed chapter (about 6,000 characters) costs on a model, for the picker.</summary>
+    private static decimal Typical(AiCatalog catalog, AiTier tier)
     {
-        var plan = await db.Subscriptions.AsNoTracking().Select(s => new { s.Plan.MaxAiConversionsPerMonth }).FirstOrDefaultAsync(ct);
-        var limit = plan is null ? config.GetValue("Teaching:MonthlyAiConversions", 60) : plan.MaxAiConversionsPerMonth;
-        var monthStart = PlanLimits.MonthStartUtc();
-        var used = await db.TeachingAiConversions.CountAsync(c => c.CreatedAtUtc >= monthStart, ct);
-        return new AiAllowance(limit, used);
+        var (input, output) = AiCatalog.EstimateTokens(6_000, 0, false);
+        return Round(catalog.Credits(tier, input, output));
+    }
+
+    private static bool CanManage(ICurrentUser user) => user.Role is Roles.SuperAdmin or Roles.Admin;
+
+    /// <summary>About how many credits the notes will use on each model, before the teacher converts.</summary>
+    private static IResult Estimate(EstimateRequest request, AiCatalog catalog)
+    {
+        var (input, output) = AiCatalog.EstimateTokens(Math.Clamp(request.Chars, 0, MaxNotesChars), Math.Clamp(request.PdfPages, 0, 2_000), request.Photo);
+        return Results.Ok(AiCatalog.Tiers.ToDictionary(t => t.Key, t => Round(catalog.Credits(t, input, output))));
+    }
+
+    private static async Task<IResult> SaveAiSettings(AiSettingsRequest request, AcademyDbContext db, ICurrentUser user, CancellationToken ct)
+    {
+        if (!CanManage(user)) return ApiResults.Error(StatusCodes.Status403Forbidden, "Only Super Admins and Admins can change the AI settings.");
+        if (AiCatalog.Find(request.DefaultTier) is not { } tier) return ApiResults.Bad("Pick the model to start with.");
+        if (request.TeacherMonthlyCap is < 0 or > 1_000_000) return ApiResults.Bad("Enter a monthly limit per teacher, or leave it blank for none.");
+        var tenant = await db.Tenants.FirstAsync(t => t.Id == user.TenantId, ct);
+        tenant.AiDefaultTier = tier.Key;
+        tenant.AiTeacherMonthlyCap = request.TeacherMonthlyCap;
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { success = true });
     }
 
     /// <summary>Super Admins and Admins see every deck in the academy; anyone else sees their own.</summary>
@@ -158,7 +186,8 @@ public static class TeachingStudio
             : Results.NotFound();
 
     private static async Task<IResult> Convert(
-        ConvertRequest request, AcademyDbContext db, NotesAi ai, IConfiguration config, HttpContext http, ILogger<NotesAi> logger, CancellationToken ct)
+        ConvertRequest request, AcademyDbContext db, NotesAi ai, AiCatalog catalog, AiCreditService credits, ICurrentUser user,
+        HttpContext http, ILogger<NotesAi> logger, CancellationToken ct)
     {
         if (!Validate.Name(request.Title, 200)) return ApiResults.Bad("Enter the chapter name.");
         if (!Validate.Name(request.Subject, 80)) return ApiResults.Bad("Enter the subject.");
@@ -172,34 +201,54 @@ public static class TeachingStudio
         if (text.Length > MaxNotesChars) return ApiResults.Bad($"The notes are too long for one chapter ({text.Length:N0} characters). Split them into parts of up to {MaxNotesChars:N0}.");
         if (text.Length == 0 && file?.Binary is null) return ApiResults.Bad("Paste the chapter notes or upload a file.");
 
-        // AI when it is set up, wanted and within this month's allowance on the academy's plan; rules otherwise.
-        var allowance = await AllowanceAsync(db, config, ct);
+        // AI when it is set up, wanted, in the plan and paid for with credits; the built-in rules otherwise.
         string? note = null;
         List<TeachingSlide>? slides = null;
         var by = "Rules";
-        if (request.UseAi && ai.Enabled && allowance.Left)
+        decimal? charged = null;
+        if (request.UseAi && ai.Enabled)
         {
-            UsageTracker.Tag(http, "Teaching studio (AI)");
-            try
+            var balance = await credits.BalanceAsync(user.UserId, ct);
+            var tier = AiCatalog.Find(request.Tier ?? balance.DefaultTier);
+            if (tier is null || !balance.Tiers.Contains(tier.Key))
+                return ApiResults.Bad("Pick one of the AI models in the academy's plan.");
+
+            if (balance.NoAi)
             {
-                slides = await ai.ConvertAsync(request.Subject!.Trim(), request.ClassName?.Trim() ?? "", request.Title!.Trim(), text, file, ct);
-                by = "AI";
+                note = "The academy's plan does not include AI conversion, so the built-in rules made these slides. Upgrading the plan adds AI slides.";
             }
-            catch (NotesAiException ex)
+            else
             {
-                note = ex.Message;
+                var pages = file?.MediaType == "application/pdf" ? AiCatalog.PdfPages(file.Binary!) : 0;
+                var (inTokens, outTokens) = AiCatalog.EstimateTokens(text.Length, pages, file?.Binary is not null && pages == 0);
+                var estimate = catalog.Credits(tier, inTokens, outTokens);
+                var hold = await credits.HoldAsync(tier, estimate, request.Title!.Trim(), ct);
+                if (!hold.Ok) return NotEnough(hold, estimate, tier, catalog, inTokens, outTokens, balance);
+
+                UsageTracker.Tag(http, "Teaching studio (AI)");
+                try
+                {
+                    var (made, usage) = await ai.ConvertAsync(catalog.Model(tier), request.Subject!.Trim(), request.ClassName?.Trim() ?? "", request.Title!.Trim(), text, file, ct);
+                    charged = await credits.ChargeAsync(hold.HoldId!.Value, tier, usage, catalog, CancellationToken.None);
+                    slides = made;
+                    by = "AI";
+                }
+                catch (NotesAiException ex)
+                {
+                    note = ex.Message;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning(ex, "AI notes conversion failed");
+                    note = "The AI converter could not be reached, so the built-in rules made these slides. Try again later for AI slides.";
+                }
+                finally
+                {
+                    // Nothing is charged when the AI did not make the slides.
+                    if (charged is null) await credits.RefundAsync(hold.HoldId!.Value, "AI did not finish", CancellationToken.None);
+                }
+                if (note is not null) note += " No AI credits were used.";
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "AI notes conversion failed");
-                note = "The AI converter could not be reached, so the built-in rules made these slides. Try again later for AI slides.";
-            }
-        }
-        else if (request.UseAi && ai.Enabled)
-        {
-            note = allowance.Limit == 0
-                ? "The academy's plan does not include AI conversion, so the built-in rules made these slides. Upgrading the plan adds AI slides."
-                : $"This academy has used all {allowance.Limit} AI conversions in its plan for this month, so the built-in rules made these slides. The count starts again on the 1st.";
         }
 
         if (slides is null)
@@ -225,9 +274,35 @@ public static class TeachingStudio
             ConvertedBy = by
         };
         db.TeachingDecks.Add(deck);
-        if (by == "AI") db.TeachingAiConversions.Add(new TeachingAiConversion { Title = deck.Title });
         await db.SaveChangesAsync(ct);
-        return Results.Ok(new { deck = await ShapeAsync(db, deck, ct), note });
+        return Results.Ok(new { deck = await ShapeAsync(db, deck, ct), note, credits = charged is { } c ? Round(c) : (decimal?)null });
+    }
+
+    /// <summary>
+    /// 409 with what the teacher can do instead: a cheaper model that fits what is left, the built-in rules (free),
+    /// or asking an admin for more credits. Notes too big for even the cheapest model are best split in two.
+    /// </summary>
+    private static IResult NotEnough(AiHold hold, decimal estimate, AiTier tier, AiCatalog catalog, long inTokens, long outTokens, AiBalance balance)
+    {
+        var left = hold.Available ?? 0;
+        var cheaper = AiCatalog.Tiers
+            .Where(t => t.Key != tier.Key && balance.Tiers.Contains(t.Key))
+            .Select(t => new { t.Key, t.Label, credits = Round(catalog.Credits(t, inTokens, outTokens)) })
+            .Where(t => t.credits <= left)
+            .OrderByDescending(t => t.credits)
+            .FirstOrDefault();
+        var cheapest = balance.Tiers.Select(k => catalog.Credits(AiCatalog.Find(k)!, inTokens, outTokens)).DefaultIfEmpty(estimate).Min();
+        return Results.Json(new
+        {
+            error = hold.Message,
+            code = hold.Code,
+            estimate = Round(estimate),
+            available = Round(left),
+            cheaper,
+            // Even the cheapest model needs more than the academy's whole month: smaller parts will fit better.
+            split = balance.Monthly is { } m && m > 0 && cheapest > m / 2m,
+            canTopUp = balance.TopUpCredits > 0
+        }, statusCode: StatusCodes.Status409Conflict);
     }
 
     private static async Task<IResult> Save(Guid id, SaveRequest request, AcademyDbContext db, ICurrentUser user, CancellationToken ct)
@@ -332,13 +407,22 @@ public static class TeachingStudio
         var d = await PublishedTo(db, courseId).AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (d is null) return Results.NotFound();
         var slides = Slides(d.SlidesJson);
+        var classes = await TeachingSessions.SharedClassesAsync(db, d.Id, ct);
         return Results.Ok(new
         {
             d.Id, d.Title, d.Subject, d.ClassName, d.Pattern, d.Accent, d.Theme, d.ShareAnswers, d.PublishedAtUtc, d.UpdatedAtUtc,
             // The teacher's answers stay private unless they chose to share them.
-            slides = d.ShareAnswers ? slides : slides.Select(s => s with { Answer = "" }).ToList()
+            slides = d.ShareAnswers ? slides : slides.Select(s => s with { Answer = "" }).ToList(),
+            // Classes the teacher shared: the slides as taught, with what they wrote on them.
+            classes
         });
     }
+
+    /// <summary>A deck published to the signed-in student's course, or null.</summary>
+    internal static async Task<TeachingDeck?> StudentDeckAsync(AcademyDbContext db, ICurrentUser user, Guid deckId, CancellationToken ct) =>
+        await StudentCourseAsync(db, user, ct) is { } courseId
+            ? await PublishedTo(db, courseId).AsNoTracking().FirstOrDefaultAsync(d => d.Id == deckId, ct)
+            : null;
 
     private static async Task<IResult> Delete(Guid id, AcademyDbContext db, ICurrentUser user, CancellationToken ct)
     {

@@ -16,7 +16,10 @@
 .ts-slide-work { flex: 1; min-height: 12%; border: 1.5px dashed rgb(255 255 255 / .25); border-radius: 1cqi; position: relative; }
 .ts-slide.light .ts-slide-work { border-color: #c9d2de; }
 .ts-slide-work span { position: absolute; top: .8cqi; left: 1.2cqi; font-size: 1.4cqi; opacity: .5; }
-.ts-slide-foot { display: flex; justify-content: space-between; font-size: 1.4cqi; opacity: .6; }
+.ts-slide-foot { display: flex; justify-content: space-between; gap: 2cqi; font-size: 1.4cqi; opacity: .6; }
+.ts-slide-foot > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-cover { position: relative; }
+.ts-cover-powered { position: absolute; bottom: 3cqi; left: 5cqi; font-size: 1.4cqi; opacity: .55; }
 
 .ts-cover { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 1.4cqi; padding-left: 5cqi; border-left: 1.6cqi solid var(--accent); margin: -3% 0 -2% -4%; }
 .ts-cover img { width: 9cqi; height: 9cqi; object-fit: contain; border-radius: 6px; }

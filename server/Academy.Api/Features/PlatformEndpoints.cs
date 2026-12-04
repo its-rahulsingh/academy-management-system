@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Academy.Api.Data;
 using Academy.Api.Domain;
+using Academy.Api.Infrastructure.Ai;
 using Academy.Api.Infrastructure.Auth;
 using Academy.Api.Infrastructure.Billing;
 using Academy.Api.Infrastructure.Email;
@@ -20,8 +21,9 @@ public static partial class PlatformEndpoints
     public sealed record PlanRequest(
         string? Code, string? Name, string? Description, decimal Price, BillingInterval Interval,
         int? MaxStudents, int? MaxUsers, bool IsActive = true,
-        int? MaxFaculty = null, int? MaxReceiptEmailsPerMonth = null, bool CustomBranding = true,
-        bool ShowOnWebsite = true, bool Highlighted = false, int? MaxAiConversionsPerMonth = null);
+        int? MaxFaculty = null, int? MaxReceiptEmailsPerMonth = null,
+        bool ShowOnWebsite = true, bool Highlighted = false, int? AiCreditsPerMonth = null, string? AiTiers = null,
+        int AiTopUpCredits = 0, decimal AiTopUpPrice = 0);
 
     public sealed record SuperAdminRequest(string? Name, string? Email, string? Password);
 
@@ -35,6 +37,7 @@ public static partial class PlatformEndpoints
     public sealed record MarkPaidRequest(string? Method, string? Reference, string? Notes);
     public sealed record VoidRequest(string? Reason);
     public sealed record SetPasswordRequest(string? Password);
+    public sealed record GrantAiCreditsRequest(int Credits, string? Note);
 
     public sealed class TenantListQuery : PageQuery
     {
@@ -73,6 +76,7 @@ public static partial class PlatformEndpoints
         group.MapPut("/tenants/{id:guid}/users/{userId:guid}/password", SetUserPassword);
         group.MapPut("/tenants/{id:guid}/subscription", UpdateSubscription);
         group.MapPost("/tenants/{id:guid}/invoices", CreateInvoice);
+        group.MapPost("/tenants/{id:guid}/ai-credits", GrantAiCredits);
 
         group.MapGet("/invoices", ListInvoices);
         group.MapPost("/invoices/{id:guid}/mark-paid", MarkInvoicePaid);
@@ -124,7 +128,7 @@ public static partial class PlatformEndpoints
             .Select(p => new
             {
                 p.Id, p.Code, p.Name, p.Description, p.Price, p.Currency, p.Interval, p.MaxStudents, p.MaxUsers, p.IsActive,
-                p.MaxFaculty, p.MaxReceiptEmailsPerMonth, p.CustomBranding, p.ShowOnWebsite, p.Highlighted, p.MaxAiConversionsPerMonth,
+                p.MaxFaculty, p.MaxReceiptEmailsPerMonth, p.ShowOnWebsite, p.Highlighted, p.AiCreditsPerMonth, p.AiTiers, p.AiTopUpCredits, p.AiTopUpPrice,
                 Subscribers = db.Subscriptions.Count(s => s.PlanId == p.Id && s.Status != SubscriptionStatus.Cancelled)
             })
             .ToListAsync(ct));
@@ -135,8 +139,13 @@ public static partial class PlatformEndpoints
         if (!CodePattern().IsMatch((request.Code ?? "").Trim().ToLowerInvariant())) return CodeRule;
         if (!Validate.AmountOrZero(request.Price)) return "Enter a valid price.";
         if (request.MaxStudents is <= 0 || request.MaxUsers is <= 0 || request.MaxFaculty is <= 0 || request.MaxReceiptEmailsPerMonth is < 0
-            || request.MaxAiConversionsPerMonth is < 0)
+            || request.AiCreditsPerMonth is < 0)
             return "Limits must be positive, or blank for unlimited.";
+        if (request.AiTiers is not null && AiCatalog.Allowed(request.AiTiers).Count == 0 && request.AiCreditsPerMonth != 0)
+            return "Pick at least one AI model, or set the AI credits to 0.";
+        if (request.AiTopUpCredits < 0 || request.AiTopUpCredits > 1_000_000 || !Validate.AmountOrZero(request.AiTopUpPrice)
+            || (request.AiTopUpCredits > 0) != (request.AiTopUpPrice > 0))
+            return "Enter both the credits in a top-up pack and its price, or leave both at 0.";
         return null;
     }
 
@@ -175,10 +184,12 @@ public static partial class PlatformEndpoints
         plan.MaxUsers = request.MaxUsers;
         plan.MaxFaculty = request.MaxFaculty;
         plan.MaxReceiptEmailsPerMonth = request.MaxReceiptEmailsPerMonth;
-        plan.MaxAiConversionsPerMonth = request.MaxAiConversionsPerMonth;
+        plan.AiCreditsPerMonth = request.AiCreditsPerMonth;
+        plan.AiTiers = request.AiTiers is null ? plan.AiTiers : string.Join(",", AiCatalog.Allowed(request.AiTiers));
+        plan.AiTopUpCredits = request.AiTopUpCredits;
+        plan.AiTopUpPrice = request.AiTopUpPrice;
         plan.ShowOnWebsite = request.ShowOnWebsite;
         plan.Highlighted = request.Highlighted;
-        plan.CustomBranding = request.CustomBranding;
         plan.IsActive = request.IsActive;
     }
 
@@ -300,7 +311,7 @@ public static partial class PlatformEndpoints
             .Where(i => i.TenantId == id)
             .OrderByDescending(i => i.CreatedAtUtc)
             .Take(24)
-            .Select(i => new { i.Id, i.InvoiceNumber, i.PlanName, i.Amount, i.Currency, i.PeriodStart, i.PeriodEnd, i.DueOn, i.Status, i.PaidAtUtc, i.PaymentMethod, i.Notes })
+            .Select(i => new { i.Id, i.InvoiceNumber, i.PlanName, i.Amount, i.Currency, i.PeriodStart, i.PeriodEnd, i.DueOn, i.Status, i.PaidAtUtc, i.PaymentMethod, i.Notes, i.AiCredits })
             .ToListAsync(ct);
         var usage = new
         {
@@ -313,8 +324,52 @@ public static partial class PlatformEndpoints
         {
             tenant.Id, tenant.Code, tenant.Name, tenant.Status, tenant.ContactName, tenant.ContactEmail, tenant.ContactPhone,
             tenant.CreatedAtUtc, tenant.SuspendedAtUtc, tenant.SuspensionReason,
-            subscription, users, invoices, usage
+            subscription, users, invoices, usage,
+            ai = await AiSummaryAsync(db, id, ct)
         });
+    }
+
+    /// <summary>
+    /// The academy's AI credits and what its AI use really cost this month, so the owner can see the margin.
+    /// Recent ledger lines show where the credits went.
+    /// </summary>
+    private static async Task<object> AiSummaryAsync(AcademyDbContext db, Guid id, CancellationToken ct)
+    {
+        var month = PlanLimits.MonthStartUtc();
+        var account = await db.AiCreditAccounts.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(a => a.TenantId == id, ct);
+        var entries = db.AiCreditEntries.IgnoreQueryFilters().AsNoTracking().Where(e => e.TenantId == id);
+        var charges = await entries.Where(e => e.Kind == AiCreditKind.Charge && e.CreatedAtUtc >= month)
+            .GroupBy(e => e.Tier)
+            .Select(g => new { tier = g.Key, conversions = g.Count(), credits = g.Sum(e => e.Credits), costUsd = g.Sum(e => e.CostUsd) })
+            .ToListAsync(ct);
+        var recent = await entries.Where(e => e.Kind != AiCreditKind.Hold).OrderByDescending(e => e.CreatedAtUtc).Take(15)
+            .Select(e => new { e.Id, e.Kind, e.Credits, e.Tier, e.Model, e.InputTokens, e.OutputTokens, e.CostUsd, e.Title, e.CreatedAtUtc })
+            .ToListAsync(ct);
+        var current = account is not null && account.MonthStartUtc == month;
+        return new
+        {
+            monthlyUsed = current ? account!.MonthlyUsed : 0,
+            topUp = account?.TopUpBalance ?? 0,
+            debt = account?.Debt ?? 0,
+            thisMonth = charges,
+            recent
+        };
+    }
+
+    /// <summary>Gives an academy AI credits (a goodwill top-up, or payment taken outside Ojas). They roll over until used.</summary>
+    private static async Task<IResult> GrantAiCredits(Guid id, GrantAiCreditsRequest request, AcademyDbContext db, CancellationToken ct)
+    {
+        if (request.Credits is < 1 or > 1_000_000) return ApiResults.Bad("Enter the number of credits to give.");
+        if (!await db.Tenants.AnyAsync(t => t.Id == id, ct)) return Results.NotFound();
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await AiCreditService.AddCreditsAsync(db, id, AiCreditKind.Grant, request.Credits,
+                string.IsNullOrWhiteSpace(request.Note) ? "Given by the platform" : request.Note.Trim(), ct);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        });
+        return Results.Ok(new { success = true });
     }
 
     private static async Task<IResult> UpdateTenant(Guid id, UpdateTenantRequest request, AcademyDbContext db, TenantAccessService access, CancellationToken ct)

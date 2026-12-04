@@ -39,11 +39,12 @@ import { UI } from '../../shared/ui';
           </div>
         </header>
 
-        <div class="mini-stats">
+        <div class="mini-stats five">
           <div><small>TESTS TAKEN</small><b>{{ c.summary.testsTaken }}</b></div>
           <div><small>OVERALL AVERAGE</small><b>{{ c.summary.averagePercent === null ? '—' : c.summary.averagePercent + '%' }}</b></div>
           <div><small>BEST</small><b class="positive">{{ c.summary.best ? c.summary.best.percent + '%' : '—' }}</b></div>
           <div><small>LOWEST</small><b class="negative">{{ c.summary.lowest ? c.summary.lowest.percent + '%' : '—' }}</b></div>
+          <div><small>ATTENDANCE</small><b [class.negative]="(c.attendance.percent ?? 100) < 75">{{ c.attendance.percent === null ? '—' : c.attendance.percent + '%' }}</b></div>
         </div>
 
         @if (c.tests.length) {
@@ -92,10 +93,24 @@ import { UI } from '../../shared/ui';
           <p class="empty">No test results recorded for this student yet.</p>
         }
 
+        @if (c.attendance.lectures) {
+          <h3 class="section-title">Attendance</h3>
+          <table class="compact">
+            <thead><tr><th>SUBJECT</th><th>LECTURES</th><th>ATTENDED</th><th>ABSENT</th><th>%</th></tr></thead>
+            <tbody>
+              @for (s of c.attendance.subjects; track s.subject) {
+                <tr><td>{{ s.subject }}</td><td>{{ s.lectures }}</td><td>{{ s.attended }}</td><td>{{ s.lectures - s.attended }}</td><td><strong>{{ s.percent }}%</strong></td></tr>
+              }
+              <tr><td><strong>All</strong></td><td>{{ c.attendance.lectures }}</td><td>{{ c.attendance.present + c.attendance.late }}{{ c.attendance.late ? ' (' + c.attendance.late + ' late)' : '' }}</td><td>{{ c.attendance.absent }}</td><td><strong>{{ c.attendance.percent }}%</strong></td></tr>
+            </tbody>
+          </table>
+        }
+
         <footer>
           <span>Printed {{ printedOn }}</span>
           <span>Class teacher: ____________________</span>
         </footer>
+        <p class="powered">Powered by Ojas</p>
       </article>
     } @else if (!error()) {
       <div class="empty">Loading…</div>
