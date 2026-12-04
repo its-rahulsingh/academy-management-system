@@ -22,7 +22,8 @@ public sealed record TeachingSlide(
     string Question,
     List<string>? Options = null,
     string Answer = "",
-    string Space = "medium");
+    string Space = "medium",
+    string? Image = null);
 
 /// <summary>
 /// Teaching Studio: a teacher pastes or uploads chapter notes and gets classroom slides, one question per slide,
@@ -35,19 +36,33 @@ public static class TeachingStudio
     public const int MaxFileBytes = 10 * 1024 * 1024;
     public const int MaxNotesChars = 120_000;
     public const int MaxSlides = 150;
+    /// <summary>A picture on a slide (a diagram, a figure), as a data URL resized in the browser.</summary>
+    public const int MaxImageChars = 900_000;
+    /// <summary>All of a deck's slides together, pictures included.</summary>
+    public const int MaxDeckChars = 12_000_000;
 
-    public static readonly string[] SlideTypes = ["title", "question", "mcq", "numerical", "derivation", "concept", "diagram", "blank"];
+    public static readonly string[] SlideTypes = ["title", "question", "mcq", "numerical", "derivation", "concept", "diagram", "points", "blank"];
     public static readonly string[] Spaces = ["small", "medium", "large"];
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
     public sealed record ConvertRequest(
         string? Title, string? Subject, string? ClassName, string? Notes, string? FileName, string? FileDataUrl, bool UseAi = true,
-        string? Tier = null);
+        string? Tier = null, Guid? CourseId = null, Guid? SubjectId = null, Guid? ChapterId = null);
 
     public sealed record SaveRequest(
-        string? Title, string? Subject, string? ClassName, string? Pattern, string? Accent, string? Theme, List<TeachingSlide>? Slides);
+        string? Title, string? Subject, string? ClassName, string? Pattern, string? Accent, string? Theme, List<TeachingSlide>? Slides,
+        Guid? SubjectId = null, Guid? ChapterId = null);
 
-    public sealed record PublishRequest(List<Guid>? CourseIds, bool ShareAnswers);
+    /// <summary>Who sees the deck: <c>Draft</c>, <c>Teachers</c> or <c>Students</c>, and the courses it belongs to.</summary>
+    public sealed record PublishRequest(List<Guid>? CourseIds, bool ShareAnswers, string? Visibility = null);
+
+    /// <summary>What the signed-in user may do in the studio. Super Admins and Admins manage every deck.</summary>
+    internal sealed record StudioAccess(TeachingAccess Level, bool Manager)
+    {
+        public bool CanCreate => Level == TeachingAccess.Create;
+    }
+
+    private const string AccessKey = "teaching.access";
 
     /// <summary>What the teacher is about to convert, to price it before uploading.</summary>
     public sealed record EstimateRequest(int Chars, int PdfPages, bool Photo);
@@ -57,9 +72,23 @@ public static class TeachingStudio
 
     public static void MapTeachingStudioEndpoints(this RouteGroupBuilder academy)
     {
+        // The status says what this login may do, so it is open to every teacher; the rest needs studio access.
+        academy.MapGroup("/teaching").RequirePermission(Permissions.TeachingStudio).MapGet("/status", Status);
         var group = academy.MapGroup("/teaching").RequirePermission(Permissions.TeachingStudio);
-        group.MapGet("/status", Status);
+        group.AddEndpointFilter(async (context, next) =>
+        {
+            var http = context.HttpContext;
+            var access = await AccessAsync(http.RequestServices.GetRequiredService<AcademyDbContext>(),
+                http.RequestServices.GetRequiredService<ICurrentUser>(), http.RequestAborted);
+            if (access.Level == TeachingAccess.None)
+                return ApiResults.Error(StatusCodes.Status403Forbidden, "The academy has not given you access to the teaching studio. Ask an admin.");
+            http.Items[AccessKey] = access;
+            return await next(context);
+        });
         group.MapPost("/estimate", Estimate);
+        group.MapGet("/options", Options);
+        group.MapGet("/chapters", Chapters);
+        group.MapGet("/library", Library);
         group.MapPut("/ai-settings", SaveAiSettings);
         group.MapGet("/decks", List);
         group.MapGet("/decks/{id:guid}", Get);
@@ -90,11 +119,30 @@ public static class TeachingStudio
         _ => ("QUESTION", "#f3c86b")
     };
 
-    private static async Task<IResult> Status(NotesAi ai, AiCreditService credits, AiCatalog catalog, ICurrentUser user, CancellationToken ct)
+    /// <summary>The studio right of the signed-in user: Super Admins and Admins create; a teacher has what their faculty record says.</summary>
+    internal static async Task<StudioAccess> AccessAsync(AcademyDbContext db, ICurrentUser user, CancellationToken ct)
     {
+        if (CanManage(user)) return new(TeachingAccess.Create, true);
+        var facultyId = await db.Users.Where(u => u.Id == user.UserId).Select(u => u.FacultyId).FirstOrDefaultAsync(ct);
+        if (facultyId is null) return new(TeachingAccess.None, false);
+        var level = await db.Faculty.Where(f => f.Id == facultyId && f.Active).Select(f => (TeachingAccess?)f.TeachingAccess).FirstOrDefaultAsync(ct);
+        return new(level ?? TeachingAccess.None, false);
+    }
+
+    private static StudioAccess Access(HttpContext http) => (StudioAccess)http.Items[AccessKey]!;
+
+    private static IResult ViewOnly() =>
+        ApiResults.Error(StatusCodes.Status403Forbidden, "You can open and present the slides shared with you, but not make or change slides. Ask an admin for create access.");
+
+    private static async Task<IResult> Status(
+        NotesAi ai, AiCreditService credits, AiCatalog catalog, AcademyDbContext db, ICurrentUser user, CancellationToken ct)
+    {
+        var access = await AccessAsync(db, user, ct);
         var b = await credits.BalanceAsync(user.UserId, ct);
         return Results.Ok(new
         {
+            access = access.Level.ToString(),
+            canCreate = access.CanCreate,
             aiEnabled = ai.Enabled,
             credits = new
             {
@@ -122,8 +170,9 @@ public static class TeachingStudio
     private static bool CanManage(ICurrentUser user) => user.Role is Roles.SuperAdmin or Roles.Admin;
 
     /// <summary>About how many credits the notes will use on each model, before the teacher converts.</summary>
-    private static IResult Estimate(EstimateRequest request, AiCatalog catalog)
+    private static IResult Estimate(EstimateRequest request, AiCatalog catalog, HttpContext http)
     {
+        if (!Access(http).CanCreate) return ViewOnly();
         var (input, output) = AiCatalog.EstimateTokens(Math.Clamp(request.Chars, 0, MaxNotesChars), Math.Clamp(request.PdfPages, 0, 2_000), request.Photo);
         return Results.Ok(AiCatalog.Tiers.ToDictionary(t => t.Key, t => Round(catalog.Credits(t, input, output))));
     }
@@ -140,27 +189,119 @@ public static class TeachingStudio
         return Results.Ok(new { success = true });
     }
 
-    /// <summary>Super Admins and Admins see every deck in the academy; anyone else sees their own.</summary>
-    internal static IQueryable<TeachingDeck> Visible(AcademyDbContext db, ICurrentUser user) =>
-        user.Role is Roles.SuperAdmin or Roles.Admin ? db.TeachingDecks : db.TeachingDecks.Where(d => d.CreatedByUserId == user.UserId);
+    /// <summary>
+    /// Decks this login can open. Super Admins and Admins see every deck. A teacher sees their own, and the decks
+    /// shared with teachers or students in the subjects they teach (all shared decks when no subject is linked to them).
+    /// </summary>
+    internal static IQueryable<TeachingDeck> Visible(AcademyDbContext db, ICurrentUser user)
+    {
+        if (CanManage(user)) return db.TeachingDecks;
+        var mine = db.Users.Where(u => u.Id == user.UserId && u.FacultyId != null).Select(u => u.FacultyId!.Value);
+        var subjects = db.FacultySubjects.Where(fs => mine.Contains(fs.FacultyId)).Select(fs => fs.SubjectId);
+        return db.TeachingDecks.Where(d => d.CreatedByUserId == user.UserId
+            || (d.Visibility != DeckVisibility.Draft && (d.SubjectId == null || !subjects.Any() || subjects.Contains(d.SubjectId.Value))));
+    }
 
-    private static async Task<IResult> List(AcademyDbContext db, ICurrentUser user, CancellationToken ct)
+    /// <summary>Decks this login may change: Super Admins and Admins any, a teacher with create access only their own.</summary>
+    private static IQueryable<TeachingDeck> Editable(AcademyDbContext db, ICurrentUser user) =>
+        CanManage(user) ? db.TeachingDecks : db.TeachingDecks.Where(d => d.CreatedByUserId == user.UserId);
+
+    private static bool CanEdit(TeachingDeck d, ICurrentUser user) => CanManage(user) || d.CreatedByUserId == user.UserId;
+
+    private static async Task<IResult> List(AcademyDbContext db, ICurrentUser user, HttpContext http, CancellationToken ct)
     {
         var users = db.Users.AsNoTracking();
+        var create = Access(http).CanCreate;
         var decks = await Visible(db, user).AsNoTracking().OrderByDescending(d => d.UpdatedAtUtc)
             .Select(d => new
             {
-                d.Id, d.Title, d.Subject, d.ClassName, d.Pattern, d.Accent, d.Theme, d.ConvertedBy, d.UpdatedAtUtc, d.SlidesJson,
-                d.PublishedAtUtc, Courses = db.TeachingDeckCourses.Count(c => c.DeckId == d.Id),
+                d.Id, d.Title, d.Subject, d.SubjectId, d.ChapterId, d.ClassName, d.Pattern, d.Accent, d.Theme, d.ConvertedBy, d.UpdatedAtUtc, d.SlidesJson,
+                d.PublishedAtUtc, d.Visibility, d.CreatedByUserId, Courses = db.TeachingDeckCourses.Count(c => c.DeckId == d.Id),
+                Chapter = db.SyllabusChapters.Where(c => c.Id == d.ChapterId).Select(c => c.Title).FirstOrDefault(),
                 Owner = users.Where(u => u.Id == d.CreatedByUserId).Select(u => u.DisplayName).FirstOrDefault() ?? ""
             })
             .Take(500).ToListAsync(ct);
         return Results.Ok(decks.Select(d => new
         {
-            d.Id, d.Title, d.Subject, d.ClassName, d.Pattern, d.Accent, d.Theme, d.ConvertedBy, d.UpdatedAtUtc, d.Owner,
-            publishedCourses = d.PublishedAtUtc is null ? 0 : d.Courses,
+            d.Id, d.Title, d.Subject, d.SubjectId, d.ChapterId, chapter = d.Chapter ?? "", d.ClassName, d.Pattern, d.Accent, d.Theme, d.ConvertedBy,
+            d.UpdatedAtUtc, d.Owner, visibility = d.Visibility.ToString(),
+            publishedCourses = d.Visibility == DeckVisibility.Students ? d.Courses : 0,
+            courses = d.Courses,
+            mine = d.CreatedByUserId == user.UserId,
+            canEdit = create && (CanManage(user) || d.CreatedByUserId == user.UserId),
             slideCount = Slides(d.SlidesJson).Count
         }));
+    }
+
+    /// <summary>Courses with their subjects, and every active subject with its slide format: for linking a deck.</summary>
+    private static async Task<IResult> Options(AcademyDbContext db, CancellationToken ct)
+    {
+        var courses = await db.Courses.AsNoTracking().Where(c => c.Active).OrderBy(c => c.Name).Select(c => new
+        {
+            c.Id, c.Name,
+            SubjectIds = db.CourseSubjects.Where(l => l.CourseId == c.Id).Select(l => l.SubjectId).ToList()
+        }).ToListAsync(ct);
+        var subjects = await db.Subjects.AsNoTracking().Where(s => s.Active).OrderBy(s => s.Name)
+            .Select(s => new { s.Id, s.Name, s.SlideFormat }).ToListAsync(ct);
+        return Results.Ok(new { courses, subjects });
+    }
+
+    /// <summary>A course's syllabus chapters in one subject, in order.</summary>
+    private static async Task<IResult> Chapters(Guid courseId, Guid subjectId, AcademyDbContext db, CancellationToken ct) =>
+        Results.Ok(await db.SyllabusChapters.AsNoTracking().Where(c => c.CourseId == courseId && c.SubjectId == subjectId)
+            .OrderBy(c => c.Position).Select(c => new { c.Id, c.Title, done = c.DoneOn != null }).ToListAsync(ct));
+
+    /// <summary>
+    /// The library of one course: its subjects, each subject's syllabus chapters with the decks for that chapter, and
+    /// decks not tied to a chapter. A deck made for the same chapter in another course shows under the chapter with that name.
+    /// </summary>
+    private static async Task<IResult> Library(Guid? courseId, AcademyDbContext db, ICurrentUser user, HttpContext http, CancellationToken ct)
+    {
+        var courses = await db.Courses.AsNoTracking().Where(c => c.Active).OrderBy(c => c.Name).Select(c => new { c.Id, c.Name }).ToListAsync(ct);
+        var course = courses.FirstOrDefault(c => c.Id == courseId) ?? courses.FirstOrDefault();
+        if (course is null) return Results.Ok(new { courses, courseId = (Guid?)null, subjects = Array.Empty<object>(), general = Array.Empty<object>() });
+
+        var create = Access(http).CanCreate;
+        var users = db.Users.AsNoTracking();
+        var decks = (await Visible(db, user).AsNoTracking()
+            .Where(d => db.TeachingDeckCourses.Any(c => c.DeckId == d.Id && c.CourseId == course.Id))
+            .OrderBy(d => d.Title)
+            .Select(d => new
+            {
+                d.Id, d.Title, d.SubjectId, d.ChapterId, d.Accent, d.Theme, d.Visibility, d.UpdatedAtUtc, d.SlidesJson, d.CreatedByUserId,
+                ChapterTitle = db.SyllabusChapters.Where(c => c.Id == d.ChapterId).Select(c => c.Title).FirstOrDefault(),
+                Owner = users.Where(u => u.Id == d.CreatedByUserId).Select(u => u.DisplayName).FirstOrDefault() ?? ""
+            }).ToListAsync(ct))
+            .Select(d => new
+            {
+                d.Id, d.Title, d.SubjectId, d.ChapterId, ChapterTitle = d.ChapterTitle ?? "", d.Accent, d.Theme, visibility = d.Visibility.ToString(),
+                d.UpdatedAtUtc, d.Owner, mine = d.CreatedByUserId == user.UserId,
+                canEdit = create && (CanManage(user) || d.CreatedByUserId == user.UserId),
+                slideCount = Slides(d.SlidesJson).Count
+            }).ToList();
+
+        var subjects = await db.CourseSubjects.AsNoTracking().Where(l => l.CourseId == course.Id)
+            .Select(l => new { l.Subject.Id, l.Subject.Name, l.Subject.SlideFormat }).OrderBy(s => s.Name).ToListAsync(ct);
+        var chapters = await db.SyllabusChapters.AsNoTracking().Where(c => c.CourseId == course.Id).OrderBy(c => c.Position)
+            .Select(c => new { c.Id, c.SubjectId, c.Title, done = c.DoneOn != null }).ToListAsync(ct);
+
+        static string Key(string title) => title.Trim().ToLowerInvariant();
+        var placed = new HashSet<Guid>();
+        var tree = subjects.Select(s =>
+        {
+            var inSubject = decks.Where(d => d.SubjectId == s.Id).ToList();
+            var list = chapters.Where(c => c.SubjectId == s.Id).Select(c =>
+            {
+                var here = inSubject.Where(d => d.ChapterId == c.Id || (d.ChapterId != null && Key(d.ChapterTitle) == Key(c.Title))).ToList();
+                placed.UnionWith(here.Select(d => d.Id));
+                return new { c.Id, c.Title, c.done, decks = here };
+            }).ToList();
+            var other = inSubject.Where(d => !placed.Contains(d.Id)).ToList();
+            placed.UnionWith(other.Select(d => d.Id));
+            return new { s.Id, s.Name, format = s.SlideFormat, chapters = list, other };
+        }).ToList();
+        var general = decks.Where(d => !placed.Contains(d.Id)).ToList();
+        return Results.Ok(new { courses, courseId = course.Id, subjects = tree, general });
     }
 
     internal static List<TeachingSlide> Slides(string json)
@@ -169,28 +310,63 @@ public static class TeachingStudio
         catch (JsonException) { return []; }
     }
 
-    private static async Task<object> ShapeAsync(AcademyDbContext db, TeachingDeck d, CancellationToken ct)
+    private static async Task<object> ShapeAsync(AcademyDbContext db, TeachingDeck d, ICurrentUser user, bool canCreate, CancellationToken ct)
     {
         var courseIds = await db.TeachingDeckCourses.Where(c => c.DeckId == d.Id).Select(c => c.CourseId).ToListAsync(ct);
+        var chapter = d.ChapterId is { } cid ? await db.SyllabusChapters.Where(c => c.Id == cid).Select(c => c.Title).FirstOrDefaultAsync(ct) : null;
+        var owner = await db.Users.Where(u => u.Id == d.CreatedByUserId).Select(u => u.DisplayName).FirstOrDefaultAsync(ct) ?? "";
+        var format = d.SubjectId is { } sid
+            ? await db.Subjects.Where(s => s.Id == sid).Select(s => s.SlideFormat).FirstOrDefaultAsync(ct) ?? SlideFormats.Guess(d.Subject)
+            : SlideFormats.Guess(d.Subject);
         return new
         {
-            d.Id, d.Title, d.Subject, d.ClassName, d.Pattern, d.Accent, d.Theme, d.ConvertedBy, d.Notes, d.UpdatedAtUtc, d.CreatedAtUtc,
-            d.PublishedAtUtc, d.ShareAnswers, courseIds,
+            d.Id, d.Title, d.Subject, d.SubjectId, d.ChapterId, chapter = chapter ?? "", format, d.ClassName, d.Pattern, d.Accent, d.Theme,
+            d.ConvertedBy, d.Notes, d.UpdatedAtUtc, d.CreatedAtUtc, d.PublishedAtUtc, d.ShareAnswers, courseIds,
+            visibility = d.Visibility.ToString(), owner, mine = d.CreatedByUserId == user.UserId,
+            canEdit = canCreate && CanEdit(d, user),
             slides = Slides(d.SlidesJson)
         };
     }
 
-    private static async Task<IResult> Get(Guid id, AcademyDbContext db, ICurrentUser user, CancellationToken ct) =>
+    private static async Task<IResult> Get(Guid id, AcademyDbContext db, ICurrentUser user, HttpContext http, CancellationToken ct) =>
         await Visible(db, user).AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct) is { } deck
-            ? Results.Ok(await ShapeAsync(db, deck, ct))
+            ? Results.Ok(await ShapeAsync(db, deck, user, Access(http).CanCreate, ct))
             : Results.NotFound();
+
+    /// <summary>Checks a deck's subject, chapter and course; the chapter must be in that subject.</summary>
+    private static async Task<(Subject? Subject, SyllabusChapter? Chapter, string? Error)> LinksAsync(
+        AcademyDbContext db, Guid? subjectId, Guid? chapterId, Guid? courseId, CancellationToken ct)
+    {
+        Subject? subject = null;
+        SyllabusChapter? chapter = null;
+        if (subjectId is { } sid && (subject = await db.Subjects.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sid, ct)) is null)
+            return (null, null, "Pick the subject from the list.");
+        if (chapterId is { } cid)
+        {
+            chapter = await db.SyllabusChapters.AsNoTracking().FirstOrDefaultAsync(c => c.Id == cid, ct);
+            if (chapter is null || (subject is not null && chapter.SubjectId != subject.Id) || (courseId is { } co && chapter.CourseId != co))
+                return (null, null, "Pick the chapter from the course's syllabus.");
+            subject ??= await db.Subjects.AsNoTracking().FirstAsync(s => s.Id == chapter.SubjectId, ct);
+        }
+        if (courseId is { } course && !await db.Courses.AnyAsync(c => c.Id == course && c.Active, ct))
+            return (null, null, "Pick the course from the list.");
+        return (subject, chapter, null);
+    }
 
     private static async Task<IResult> Convert(
         ConvertRequest request, AcademyDbContext db, NotesAi ai, AiCatalog catalog, AiCreditService credits, ICurrentUser user,
         HttpContext http, ILogger<NotesAi> logger, CancellationToken ct)
     {
+        if (!Access(http).CanCreate) return ViewOnly();
+        var (linkedSubject, linkedChapter, linkError) = await LinksAsync(db, request.SubjectId, request.ChapterId, request.CourseId, ct);
+        if (linkError is not null) return ApiResults.Bad(linkError);
+        // A chapter picked from the syllabus names the deck when no other name is given; a picked subject names the subject.
+        if (string.IsNullOrWhiteSpace(request.Title) && linkedChapter is not null) request = request with { Title = linkedChapter.Title };
+        if (linkedSubject is not null) request = request with { Subject = linkedSubject.Name };
         if (!Validate.Name(request.Title, 200)) return ApiResults.Bad("Enter the chapter name.");
         if (!Validate.Name(request.Subject, 80)) return ApiResults.Bad("Enter the subject.");
+        var format = linkedSubject?.SlideFormat ?? SlideFormats.Guess(request.Subject!);
+        var guide = linkedSubject?.SlideGuide ?? "";
 
         NotesFile? file = null;
         if (!string.IsNullOrWhiteSpace(request.FileDataUrl))
@@ -228,7 +404,7 @@ public static class TeachingStudio
                 UsageTracker.Tag(http, "Teaching studio (AI)");
                 try
                 {
-                    var (made, usage) = await ai.ConvertAsync(catalog.Model(tier), request.Subject!.Trim(), request.ClassName?.Trim() ?? "", request.Title!.Trim(), text, file, ct);
+                    var (made, usage) = await ai.ConvertAsync(catalog.Model(tier), request.Subject!.Trim(), request.ClassName?.Trim() ?? "", request.Title!.Trim(), text, file, format, guide, ct);
                     charged = await credits.ChargeAsync(hold.HoldId!.Value, tier, usage, catalog, CancellationToken.None);
                     slides = made;
                     by = "AI";
@@ -257,7 +433,7 @@ public static class TeachingStudio
                 return ApiResults.Bad(ai.Enabled
                     ? note ?? "This file needs the AI converter. Try again, or paste the notes as text."
                     : "PDFs and photos need the AI converter, which is not set up yet. Paste the notes as text or upload a Word file.");
-            slides = NotesRules.Convert(text);
+            slides = NotesRules.Convert(text, format);
         }
         if (slides.Count == 0) return ApiResults.Bad("No questions or content were found in these notes.");
 
@@ -271,11 +447,15 @@ public static class TeachingStudio
             Accent = accent,
             Notes = text,
             SlidesJson = JsonSerializer.Serialize(slides.Take(MaxSlides).ToList(), Json),
-            ConvertedBy = by
+            ConvertedBy = by,
+            SubjectId = linkedSubject?.Id,
+            ChapterId = linkedChapter?.Id
         };
         db.TeachingDecks.Add(deck);
+        var courseId = request.CourseId ?? linkedChapter?.CourseId;
+        if (courseId is { } co) db.TeachingDeckCourses.Add(new TeachingDeckCourse { DeckId = deck.Id, CourseId = co });
         await db.SaveChangesAsync(ct);
-        return Results.Ok(new { deck = await ShapeAsync(db, deck, ct), note, credits = charged is { } c ? Round(c) : (decimal?)null });
+        return Results.Ok(new { deck = await ShapeAsync(db, deck, user, true, ct), note, credits = charged is { } c ? Round(c) : (decimal?)null });
     }
 
     /// <summary>
@@ -305,41 +485,58 @@ public static class TeachingStudio
         }, statusCode: StatusCodes.Status409Conflict);
     }
 
-    private static async Task<IResult> Save(Guid id, SaveRequest request, AcademyDbContext db, ICurrentUser user, CancellationToken ct)
+    private static async Task<IResult> Save(Guid id, SaveRequest request, AcademyDbContext db, ICurrentUser user, HttpContext http, CancellationToken ct)
     {
-        var deck = await Visible(db, user).FirstOrDefaultAsync(d => d.Id == id, ct);
-        if (deck is null) return Results.NotFound();
+        if (!Access(http).CanCreate) return ViewOnly();
+        var deck = await Editable(db, user).FirstOrDefaultAsync(d => d.Id == id, ct);
+        if (deck is null) return await Visible(db, user).AnyAsync(d => d.Id == id, ct) ? NotYours() : Results.NotFound();
+        var (linkedSubject, linkedChapter, linkError) = await LinksAsync(db, request.SubjectId, request.ChapterId, null, ct);
+        if (linkError is not null) return ApiResults.Bad(linkError);
+        if (linkedSubject is not null) request = request with { Subject = linkedSubject.Name };
         if (!Validate.Name(request.Title, 200)) return ApiResults.Bad("Enter the chapter name.");
         if (!Validate.Name(request.Subject, 80)) return ApiResults.Bad("Enter the subject.");
         if (request.Accent is { } a && !Regex.IsMatch(a, "^#[0-9a-fA-F]{6}$")) return ApiResults.Bad("Pick an accent colour.");
         var slides = request.Slides ?? [];
         if (slides.Count > MaxSlides) return ApiResults.Bad($"A presentation can have at most {MaxSlides} slides.");
+        if (slides.Any(s => s.Image is { Length: > MaxImageChars })) return ApiResults.Bad("A picture is too large. Use a smaller picture.");
+        var json = JsonSerializer.Serialize(slides.Select(Clean).ToList(), Json);
+        if (json.Length > MaxDeckChars) return ApiResults.Bad("The pictures in this presentation are too large together. Remove some, or split the chapter.");
 
         deck.Title = request.Title!.Trim();
         deck.Subject = request.Subject!.Trim();
+        deck.SubjectId = linkedSubject?.Id;
+        deck.ChapterId = linkedChapter?.Id;
         deck.ClassName = Validate.Text(request.ClassName, 80);
         deck.Pattern = string.IsNullOrWhiteSpace(request.Pattern) ? deck.Pattern : request.Pattern.Trim()[..Math.Min(40, request.Pattern.Trim().Length)];
         deck.Accent = request.Accent ?? deck.Accent;
         deck.Theme = request.Theme == "Light" ? "Light" : "Dark";
-        deck.SlidesJson = JsonSerializer.Serialize(slides.Select(Clean).ToList(), Json);
+        deck.SlidesJson = json;
         deck.UpdatedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
-        return Results.Ok(await ShapeAsync(db, deck, ct));
+        return Results.Ok(await ShapeAsync(db, deck, user, true, ct));
     }
 
-    private static async Task<IResult> Duplicate(Guid id, AcademyDbContext db, ICurrentUser user, CancellationToken ct)
+    private static IResult NotYours() =>
+        ApiResults.Error(StatusCodes.Status403Forbidden, "Only the teacher who made these slides, or an admin, can change them. Make a copy to change it for your class.");
+
+    /// <summary>A private copy for the teacher to adapt; it keeps the subject, chapter and courses of the original.</summary>
+    private static async Task<IResult> Duplicate(Guid id, AcademyDbContext db, ICurrentUser user, HttpContext http, CancellationToken ct)
     {
+        if (!Access(http).CanCreate) return ViewOnly();
         var source = await Visible(db, user).AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct);
         if (source is null) return Results.NotFound();
         var copy = new TeachingDeck
         {
             Title = (source.Title + " (copy)")[..Math.Min(200, source.Title.Length + 7)],
             Subject = source.Subject, ClassName = source.ClassName, Pattern = source.Pattern, Accent = source.Accent,
-            Theme = source.Theme, Notes = source.Notes, SlidesJson = source.SlidesJson, ConvertedBy = source.ConvertedBy
+            Theme = source.Theme, Notes = source.Notes, SlidesJson = source.SlidesJson, ConvertedBy = source.ConvertedBy,
+            SubjectId = source.SubjectId, ChapterId = source.ChapterId
         };
         db.TeachingDecks.Add(copy);
+        foreach (var courseId in await db.TeachingDeckCourses.Where(c => c.DeckId == id).Select(c => c.CourseId).ToListAsync(ct))
+            db.TeachingDeckCourses.Add(new TeachingDeckCourse { DeckId = copy.Id, CourseId = courseId });
         await db.SaveChangesAsync(ct);
-        return Results.Ok(await ShapeAsync(db, copy, ct));
+        return Results.Ok(await ShapeAsync(db, copy, user, true, ct));
     }
 
     /// <summary>The academy's active courses, to publish a deck to.</summary>
@@ -347,25 +544,32 @@ public static class TeachingStudio
         Results.Ok(await db.Courses.AsNoTracking().Where(c => c.Active).OrderBy(c => c.Name).Select(c => new { c.Id, c.Name }).ToListAsync(ct));
 
     /// <summary>
-    /// Publishes the deck to the students of the chosen courses (an empty list makes it private again). Students
-    /// always read the latest saved version; answers are shown to them only when <see cref="PublishRequest.ShareAnswers"/> is on.
+    /// Sets the deck's courses and who sees it: only its maker (Draft), the teachers of its subject (Teachers), or
+    /// those teachers and the students of its courses (Students). Students always read the latest saved version;
+    /// answers are shown to them only when <see cref="PublishRequest.ShareAnswers"/> is on.
     /// </summary>
-    private static async Task<IResult> Publish(Guid id, PublishRequest request, AcademyDbContext db, ICurrentUser user, CancellationToken ct)
+    private static async Task<IResult> Publish(Guid id, PublishRequest request, AcademyDbContext db, ICurrentUser user, HttpContext http, CancellationToken ct)
     {
-        var deck = await Visible(db, user).FirstOrDefaultAsync(d => d.Id == id, ct);
-        if (deck is null) return Results.NotFound();
+        if (!Access(http).CanCreate) return ViewOnly();
+        var deck = await Editable(db, user).FirstOrDefaultAsync(d => d.Id == id, ct);
+        if (deck is null) return await Visible(db, user).AnyAsync(d => d.Id == id, ct) ? NotYours() : Results.NotFound();
         var wanted = (request.CourseIds ?? []).Distinct().ToList();
         if (wanted.Count > 0 && await db.Courses.CountAsync(c => wanted.Contains(c.Id) && c.Active, ct) != wanted.Count)
             return ApiResults.Bad("Pick courses from the list.");
+        DeckVisibility visibility;
+        if (request.Visibility is null) visibility = wanted.Count > 0 ? DeckVisibility.Students : DeckVisibility.Draft;
+        else if (!Enum.TryParse(request.Visibility, true, out visibility) || !Enum.IsDefined(visibility)) return ApiResults.Bad("Choose who can see the slides.");
+        if (visibility == DeckVisibility.Students && wanted.Count == 0) return ApiResults.Bad("Pick the courses whose students should see the slides.");
 
         var existing = await db.TeachingDeckCourses.Where(c => c.DeckId == id).ToListAsync(ct);
         db.TeachingDeckCourses.RemoveRange(existing.Where(c => !wanted.Contains(c.CourseId)));
         foreach (var courseId in wanted.Where(w => existing.All(c => c.CourseId != w)))
             db.TeachingDeckCourses.Add(new TeachingDeckCourse { DeckId = id, CourseId = courseId });
         deck.ShareAnswers = request.ShareAnswers;
-        deck.PublishedAtUtc = wanted.Count > 0 ? DateTime.UtcNow : null;
+        deck.Visibility = visibility;
+        deck.PublishedAtUtc = visibility == DeckVisibility.Students ? deck.PublishedAtUtc ?? DateTime.UtcNow : null;
         await db.SaveChangesAsync(ct);
-        return Results.Ok(await ShapeAsync(db, deck, ct));
+        return Results.Ok(await ShapeAsync(db, deck, user, true, ct));
     }
 
     // ---- The student portal ----
@@ -378,7 +582,7 @@ public static class TeachingStudio
     }
 
     private static IQueryable<TeachingDeck> PublishedTo(AcademyDbContext db, Guid courseId) =>
-        db.TeachingDecks.Where(d => d.PublishedAtUtc != null && db.TeachingDeckCourses.Any(c => c.DeckId == d.Id && c.CourseId == courseId));
+        db.TeachingDecks.Where(d => d.Visibility == DeckVisibility.Students && db.TeachingDeckCourses.Any(c => c.DeckId == d.Id && c.CourseId == courseId));
 
     private static IResult NotLinked() =>
         ApiResults.Error(StatusCodes.Status403Forbidden, "This login is not linked to a student record. Ask the academy to check it.");
@@ -391,12 +595,14 @@ public static class TeachingStudio
             .Select(d => new
             {
                 d.Id, d.Title, d.Subject, d.ClassName, d.Accent, d.Theme, d.Pattern, d.ShareAnswers, d.PublishedAtUtc, d.UpdatedAtUtc, d.SlidesJson,
+                Chapter = db.SyllabusChapters.Where(c => c.Id == d.ChapterId).Select(c => new { c.Title, c.Position }).FirstOrDefault(),
                 Teacher = users.Where(u => u.Id == d.CreatedByUserId).Select(u => u.DisplayName).FirstOrDefault() ?? ""
             })
             .Take(300).ToListAsync(ct);
         return Results.Ok(decks.Select(d => new
         {
             d.Id, d.Title, d.Subject, d.ClassName, d.Accent, d.Theme, d.Pattern, d.ShareAnswers, d.PublishedAtUtc, d.UpdatedAtUtc, d.Teacher,
+            chapter = d.Chapter?.Title ?? "", chapterPosition = d.Chapter?.Position,
             slideCount = Slides(d.SlidesJson).Count
         }));
     }
@@ -424,10 +630,11 @@ public static class TeachingStudio
             ? await PublishedTo(db, courseId).AsNoTracking().FirstOrDefaultAsync(d => d.Id == deckId, ct)
             : null;
 
-    private static async Task<IResult> Delete(Guid id, AcademyDbContext db, ICurrentUser user, CancellationToken ct)
+    private static async Task<IResult> Delete(Guid id, AcademyDbContext db, ICurrentUser user, HttpContext http, CancellationToken ct)
     {
-        var deck = await Visible(db, user).FirstOrDefaultAsync(d => d.Id == id, ct);
-        if (deck is null) return Results.NotFound();
+        if (!Access(http).CanCreate) return ViewOnly();
+        var deck = await Editable(db, user).FirstOrDefaultAsync(d => d.Id == id, ct);
+        if (deck is null) return await Visible(db, user).AnyAsync(d => d.Id == id, ct) ? NotYours() : Results.NotFound();
         db.TeachingDecks.Remove(deck);
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { success = true });
@@ -439,7 +646,13 @@ public static class TeachingStudio
         Cut(s.Question, 2000),
         s.Options is { Count: > 0 } o ? o.Where(x => !string.IsNullOrWhiteSpace(x)).Take(6).Select(x => Cut(x, 300)).ToList() : null,
         Cut(s.Answer, 4000),
-        Spaces.Contains(s.Space) ? s.Space : "medium");
+        Spaces.Contains(s.Space) ? s.Space : "medium",
+        IsPicture(s.Image) ? s.Image : null);
+
+    /// <summary>A PNG, JPEG or WebP picture as a base64 data URL, within the size limit.</summary>
+    private static bool IsPicture(string? image) =>
+        image is { Length: > 30 and <= MaxImageChars }
+        && Regex.IsMatch(image[..Math.Min(40, image.Length)], "^data:image/(png|jpeg|webp);base64,");
 
     private static string Cut(string? text, int max) { var t = (text ?? "").Trim(); return t.Length > max ? t[..max] : t; }
 }
@@ -554,11 +767,15 @@ public static partial class NotesRules
 
     public static bool StartsQuestion(string line) => QuestionStart().IsMatch(line);
 
-    public static List<TeachingSlide> Convert(string notes)
+    /// <summary>
+    /// Finds the questions in the notes. For a theory subject, passages that are not questions become key-point
+    /// slides for the class to read; for numerical and diagram subjects they stay prompts to work on the board.
+    /// </summary>
+    public static List<TeachingSlide> Convert(string notes, string format = SlideFormats.Numericals)
     {
         var lines = notes.Replace("\r\n", "\n").Split('\n');
         var hasQuestions = lines.Count(l => QuestionStart().IsMatch(l)) >= 2;
-        return hasQuestions ? ByQuestions(lines) : ByParagraphs(lines);
+        return hasQuestions ? ByQuestions(lines) : ByParagraphs(lines, format == SlideFormats.Theory);
     }
 
     private sealed class Draft
@@ -608,7 +825,7 @@ public static partial class NotesRules
         return drafts.Where(d => d.Question.Length > 0).Select(Finish).Take(TeachingStudio.MaxSlides).ToList();
     }
 
-    private static List<TeachingSlide> ByParagraphs(string[] lines)
+    private static List<TeachingSlide> ByParagraphs(string[] lines, bool points)
     {
         var slides = new List<TeachingSlide>();
         var paragraph = new StringBuilder();
@@ -619,7 +836,11 @@ public static partial class NotesRules
             if (text.Length == 0) return;
             // Long paragraphs are split at sentence ends so each slide stays readable on a board.
             foreach (var part in SplitLong(text, 420))
-                slides.Add(new TeachingSlide(TypeOf(part), part, null, "", SpaceOf(TypeOf(part))));
+            {
+                var type = TypeOf(part);
+                if (points && type == "question") type = "points";
+                slides.Add(new TeachingSlide(type, part, null, "", SpaceOf(type)));
+            }
         }
         foreach (var raw in lines)
         {
@@ -655,7 +876,7 @@ public static partial class NotesRules
     private static string SpaceOf(string type) => type switch
     {
         "numerical" or "derivation" or "diagram" => "large",
-        "mcq" or "title" => "small",
+        "mcq" or "title" or "points" => "small",
         _ => "medium"
     };
 

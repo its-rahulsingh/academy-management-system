@@ -89,6 +89,7 @@ export class TeachingRemoteComponent {
     if (!d || this.slide() === 0 || !s) return 'COVER';
     if (s.type === 'title') return 'SECTION';
     if (s.type === 'blank') return 'BOARD';
+    if (s.type === 'points') return 'KEY POINTS';
     return `${d.pattern} ${String(questionNumber(d.slides, this.slide() - 1)).padStart(2, '0')}`;
   });
 

@@ -50,6 +50,8 @@ internal sealed class SubjectConfiguration : IEntityTypeConfiguration<Subject>
         e.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
         e.Property(x => x.Name).HasMaxLength(Subject.MaxNameLength);
         e.Property(x => x.Code).HasMaxLength(Subject.MaxCodeLength);
+        e.Property(x => x.SlideFormat).HasMaxLength(20);
+        e.Property(x => x.SlideGuide).HasMaxLength(Subject.MaxSlideGuideLength);
     }
 }
 
@@ -114,6 +116,7 @@ internal sealed class FacultyConfiguration : IEntityTypeConfiguration<Faculty>
         e.Property(x => x.AgreedPayout).IsMoney();
         e.Property(x => x.PayType).IsEnumText();
         e.Property(x => x.HourlyRate).IsMoney();
+        e.Property(x => x.TeachingAccess).IsEnumText();
     }
 }
 
@@ -275,6 +278,10 @@ internal sealed class TeachingDeckConfiguration : IEntityTypeConfiguration<Teach
         e.Property(x => x.Theme).HasMaxLength(10);
         e.Property(x => x.ConvertedBy).HasMaxLength(10);
         e.Property(x => x.SlidesJson).HasColumnType("jsonb");
+        e.Property(x => x.Visibility).IsEnumText();
+        e.HasIndex(x => new { x.TenantId, x.SubjectId });
+        e.HasOne<Subject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.SetNull);
+        e.HasOne<SyllabusChapter>().WithMany().HasForeignKey(x => x.ChapterId).OnDelete(DeleteBehavior.SetNull);
     }
 }
 

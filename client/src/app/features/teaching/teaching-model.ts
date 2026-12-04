@@ -1,6 +1,6 @@
 /** Teaching Studio data, as the API returns it. */
 
-export type SlideType = 'title' | 'question' | 'mcq' | 'numerical' | 'derivation' | 'concept' | 'diagram' | 'blank';
+export type SlideType = 'title' | 'points' | 'question' | 'mcq' | 'numerical' | 'derivation' | 'concept' | 'diagram' | 'blank';
 export type SlideSpace = 'small' | 'medium' | 'large';
 
 export interface TeachingSlide {
@@ -10,6 +10,8 @@ export interface TeachingSlide {
   /** Private to the teacher: goes into the PowerPoint's presenter notes, never onto the slide. */
   answer: string;
   space: SlideSpace;
+  /** A picture on the slide (a diagram, a figure), as a data: URL. */
+  image?: string | null;
 }
 
 export interface TeachingDeck {
@@ -30,6 +32,70 @@ export interface TeachingDeck {
   /** Courses whose students can read it. */
   courseIds: string[];
   slides: TeachingSlide[];
+  subjectId: string | null;
+  chapterId: string | null;
+  /** The syllabus chapter's title; empty when not linked. */
+  chapter: string;
+  /** The subject's slide format: numericals, diagrams or theory. */
+  format: SlideFormat;
+  visibility: DeckVisibility;
+  owner: string;
+  mine: boolean;
+  /** This login may change it (its maker, or an admin). Others can present it and make a copy. */
+  canEdit: boolean;
+}
+
+export type SlideFormat = 'numericals' | 'diagrams' | 'theory';
+export type DeckVisibility = 'Draft' | 'Teachers' | 'Students';
+export type TeachingAccess = 'None' | 'View' | 'Create';
+
+export const SLIDE_FORMATS: { value: SlideFormat; label: string; blurb: string }[] = [
+  { value: 'numericals', label: 'Numericals', blurb: 'Formulas, worked examples, derivations and practice problems with room to solve.' },
+  { value: 'diagrams', label: 'Diagrams', blurb: 'Labelled diagrams, key terms, short explanations and quick checks.' },
+  { value: 'theory', label: 'Theory', blurb: 'Key points, definitions, examples and summaries.' },
+];
+
+export const VISIBILITIES: { value: DeckVisibility; label: string; blurb: string }[] = [
+  { value: 'Draft', label: 'Only me', blurb: 'A draft. Admins can still see it.' },
+  { value: 'Teachers', label: 'Teachers', blurb: 'Teachers of this subject can open and present it.' },
+  { value: 'Students', label: 'Teachers and students', blurb: 'Also study material for the students of the courses below.' },
+];
+
+/** One deck in the course library. */
+export interface LibraryDeck {
+  id: string;
+  title: string;
+  subjectId: string | null;
+  chapterId: string | null;
+  chapterTitle: string;
+  accent: string;
+  theme: 'Dark' | 'Light';
+  visibility: DeckVisibility;
+  updatedAtUtc: string;
+  owner: string;
+  mine: boolean;
+  canEdit: boolean;
+  slideCount: number;
+}
+
+/** A course's library: subjects, their syllabus chapters with decks, and decks not tied to a subject. */
+export interface TeachingLibrary {
+  courses: { id: string; name: string }[];
+  courseId: string | null;
+  subjects: {
+    id: string;
+    name: string;
+    format: SlideFormat;
+    chapters: { id: string; title: string; done: boolean; decks: LibraryDeck[] }[];
+    other: LibraryDeck[];
+  }[];
+  general: LibraryDeck[];
+}
+
+/** Courses with their subjects, and subjects with their format: for linking a deck. */
+export interface TeachingOptions {
+  courses: { id: string; name: string; subjectIds: string[] }[];
+  subjects: { id: string; name: string; slideFormat: SlideFormat }[];
 }
 
 /** What a slide needs to be drawn: the deck's look and its slides. */
@@ -49,6 +115,14 @@ export interface TeachingDeckRow {
   slideCount: number;
   /** How many courses it is published to (0: private). */
   publishedCourses: number;
+  subjectId: string | null;
+  chapterId: string | null;
+  chapter: string;
+  visibility: DeckVisibility;
+  /** How many courses it belongs to. */
+  courses: number;
+  mine: boolean;
+  canEdit: boolean;
 }
 
 export type AiTierKey = 'quick' | 'balanced' | 'best';
@@ -76,6 +150,9 @@ export interface AiCredits {
 }
 
 export interface TeachingStatus {
+  /** This login's teaching studio right; Super Admins and Admins always have Create. */
+  access: TeachingAccess;
+  canCreate: boolean;
   aiEnabled: boolean;
   credits: AiCredits;
   defaultTier: AiTierKey;
@@ -106,6 +183,7 @@ export interface CreditShortfall {
 
 export const SLIDE_TYPES: { value: SlideType; label: string }[] = [
   { value: 'question', label: 'Question' },
+  { value: 'points', label: 'Key points' },
   { value: 'mcq', label: 'Multiple choice' },
   { value: 'numerical', label: 'Numerical' },
   { value: 'derivation', label: 'Derivation / proof' },
@@ -119,9 +197,56 @@ export const SUBJECTS = ['Physics', 'Chemistry', 'Mathematics', 'Biology', 'Scie
 
 export const ACCENTS = ['#f3c86b', '#79dfb8', '#c5a5ff', '#a1e38e', '#7cc4ff', '#ffb38a', '#ff8fa3', '#5a48d8'];
 
-/** The question number shown on a slide: titles and blank boards are not numbered. */
+/** The question number shown on a slide: titles, key points and blank boards are not numbered. */
 export function questionNumber(slides: TeachingSlide[], index: number): number {
-  return slides.slice(0, index + 1).filter(s => s.type !== 'title' && s.type !== 'blank').length;
+  return slides.slice(0, index + 1).filter(s => s.type !== 'title' && s.type !== 'blank' && s.type !== 'points').length;
+}
+
+/** The label in a slide's corner: "Q 03", "KEY POINTS", or a blank board's name. */
+export function slideLabel(deck: Pick<SlideDeck, 'pattern' | 'slides'>, index: number): string {
+  const s = deck.slides[index];
+  if (!s || s.type === 'title') return '';
+  if (s.type === 'blank') return (s.question.trim() || 'BOARD').toUpperCase().slice(0, 30);
+  if (s.type === 'points') return 'KEY POINTS';
+  return `${deck.pattern} ${String(questionNumber(deck.slides, index)).padStart(2, '0')}`;
+}
+
+/** A key-points slide's points: one per line, without any bullet the teacher typed. */
+export function pointsOf(text: string): string[] {
+  return text.split('\n').map(l => l.replace(/^\s*(?:[-•*▪●]|\d{1,2}[.)])\s*/, '').trim()).filter(Boolean);
+}
+
+/** Largest slide picture, as data: URL characters (the server's limit). */
+export const MAX_IMAGE_CHARS = 900_000;
+
+/** Shrinks a picture in the browser so it fits on a slide and under the size limit. */
+export async function slideImage(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('That file is not a picture we can read.'));
+      i.src = url;
+    });
+    const png = file.type === 'image/png';
+    for (const max of [1600, 1280, 1024, 800, 640]) {
+      const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const ctx = canvas.getContext('2d')!;
+      if (!png) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      for (const type of png ? ['image/png', 'image/jpeg'] : ['image/jpeg']) {
+        const data = canvas.toDataURL(type, 0.85);
+        if (data.length <= MAX_IMAGE_CHARS) return data;
+      }
+    }
+    throw new Error('That picture is too large. Try a smaller one.');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /** A live presentation: the slide on the board (0 is the cover), blanked or not, and who is connected. */
@@ -147,6 +272,9 @@ export interface StudentNoteRow {
   updatedAtUtc: string;
   teacher: string;
   slideCount: number;
+  /** The syllabus chapter, and its place in the syllabus (null when not linked). */
+  chapter: string;
+  chapterPosition: number | null;
 }
 
 export interface StudentNote extends SlideDeck {

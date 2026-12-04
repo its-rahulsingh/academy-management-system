@@ -164,6 +164,10 @@ export interface SubjectRef {
 
 /** A row of the subject master, with how widely it is used. */
 export interface Subject extends SubjectRef {
+  /** How the teaching studio lays out this subject's slides. */
+  slideFormat: 'numericals' | 'diagrams' | 'theory';
+  /** The academy's own instructions for this subject's slides. */
+  slideGuide: string;
   courses: number;
   faculty: number;
   tests: number;
@@ -286,6 +290,8 @@ export interface Faculty {
   hourlyRate: number;
   active: boolean;
   subjects: SubjectRef[];
+  /** Teaching studio right: None (the default), View (present the academy's slides) or Create (also make slides). */
+  teachingAccess: 'None' | 'View' | 'Create';
   minutesTaught: number;
   /** Package amount, or the total of logged sessions for hourly faculty. */
   earned: number;

@@ -955,6 +955,12 @@ namespace Academy.Api.Data.Migrations
                         .HasColumnType("character varying(150)")
                         .HasColumnName("specialization");
 
+                    b.Property<string>("TeachingAccess")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("teaching_access");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -2098,6 +2104,18 @@ namespace Academy.Api.Data.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
 
+                    b.Property<string>("SlideFormat")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("slide_format");
+
+                    b.Property<string>("SlideGuide")
+                        .IsRequired()
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)")
+                        .HasColumnName("slide_guide");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -2372,6 +2390,10 @@ namespace Academy.Api.Data.Migrations
                         .HasColumnType("character varying(9)")
                         .HasColumnName("accent");
 
+                    b.Property<Guid?>("ChapterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("chapter_id");
+
                     b.Property<string>("ClassName")
                         .IsRequired()
                         .HasMaxLength(80)
@@ -2424,6 +2446,10 @@ namespace Academy.Api.Data.Migrations
                         .HasColumnType("character varying(80)")
                         .HasColumnName("subject");
 
+                    b.Property<Guid?>("SubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_id");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -2444,11 +2470,26 @@ namespace Academy.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at_utc");
 
+                    b.Property<string>("Visibility")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("visibility");
+
                     b.HasKey("Id")
                         .HasName("pk_teaching_decks");
 
+                    b.HasIndex("ChapterId")
+                        .HasDatabaseName("ix_teaching_decks_chapter_id");
+
+                    b.HasIndex("SubjectId")
+                        .HasDatabaseName("ix_teaching_decks_subject_id");
+
                     b.HasIndex("TenantId", "CreatedByUserId")
                         .HasDatabaseName("ix_teaching_decks_tenant_id_created_by_user_id");
+
+                    b.HasIndex("TenantId", "SubjectId")
+                        .HasDatabaseName("ix_teaching_decks_tenant_id_subject_id");
 
                     b.ToTable("teaching_decks", (string)null);
                 });
@@ -3604,6 +3645,18 @@ namespace Academy.Api.Data.Migrations
 
             modelBuilder.Entity("Academy.Api.Domain.TeachingDeck", b =>
                 {
+                    b.HasOne("Academy.Api.Domain.SyllabusChapter", null)
+                        .WithMany()
+                        .HasForeignKey("ChapterId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_teaching_decks_syllabus_chapters_chapter_id");
+
+                    b.HasOne("Academy.Api.Domain.Subject", null)
+                        .WithMany()
+                        .HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_teaching_decks_subjects_subject_id");
+
                     b.HasOne("Academy.Api.Domain.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")

@@ -22,20 +22,33 @@ import { TeachingSlideComponent } from '../teaching/teaching-slide';
       </div>
     </div>
     @if (error()) { <div class="alert" role="alert">{{ error() }}</div> }
-    <div class="sn-grid">
-      @for (n of notes(); track n.id) {
-        <a class="sn-card" [routerLink]="['/student/notes', n.id]" [style.--accent]="n.accent">
-          <span class="sn-swatch" [class.light]="n.theme === 'Light'"><b>{{ n.subject }}</b></span>
-          <strong>{{ n.title }}</strong>
-          <small>{{ n.slideCount }} slides{{ n.teacher ? ' · ' + n.teacher : '' }}</small>
-          <small class="muted">Shared {{ n.publishedAtUtc | day }}{{ n.shareAnswers ? ' · with answers' : '' }}</small>
-        </a>
-      } @empty {
-        @if (loaded()) {
-          <div class="sn-empty"><strong>No notes yet</strong><p>When a teacher shares a chapter's slides with your course, they appear here.</p></div>
+    @if (groups().length > 1) {
+      <nav class="sn-jump" aria-label="Subjects">
+        @for (g of groups(); track g.subject) { <a [href]="'#sn-' + $index" (click)="jump($event, $index)">{{ g.subject }} <small>{{ g.count }}</small></a> }
+      </nav>
+    }
+    @for (g of groups(); track g.subject; let gi = $index) {
+      <section class="sn-subject" [id]="'sn-' + gi">
+        <h2>{{ g.subject }}</h2>
+        @for (c of g.chapters; track c.title) {
+          <h3>{{ c.title }}</h3>
+          <div class="sn-grid">
+            @for (n of c.notes; track n.id) {
+              <a class="sn-card" [routerLink]="['/student/notes', n.id]" [style.--accent]="n.accent">
+                <span class="sn-swatch" [class.light]="n.theme === 'Light'"><b>{{ n.subject }}</b></span>
+                <strong>{{ n.title }}</strong>
+                <small>{{ n.slideCount }} slides{{ n.teacher ? ' · ' + n.teacher : '' }}</small>
+                <small class="muted">Shared {{ n.publishedAtUtc | day }}{{ n.shareAnswers ? ' · with answers' : '' }}</small>
+              </a>
+            }
+          </div>
         }
+      </section>
+    } @empty {
+      @if (loaded()) {
+        <div class="sn-empty"><strong>No notes yet</strong><p>When a teacher shares a chapter's slides with your course, they appear here.</p></div>
       }
-    </div>
+    }
   `,
   styles: [`
     .sn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
@@ -47,6 +60,13 @@ import { TeachingSlideComponent } from '../teaching/teaching-slide';
     .sn-swatch { display: flex; align-items: flex-end; height: 70px; padding: 10px 14px; background: #101b2c; border-bottom: 4px solid var(--accent); }
     .sn-swatch.light { background: #f5f7fa; }
     .sn-swatch b { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #101b2c; background: var(--accent); padding: 3px 8px; border-radius: 6px; }
+    .sn-subject { margin-bottom: 22px; scroll-margin-top: 80px; }
+    .sn-subject h2 { margin: 0 0 4px; font-size: 18px; }
+    .sn-subject h3 { margin: 14px 0 8px; font-size: 13px; color: #4b5068; text-transform: uppercase; letter-spacing: .06em; }
+    .sn-jump { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .sn-jump a { padding: 6px 12px; border-radius: 999px; background: #fff; border: 1px solid #e3e6ee; color: inherit; text-decoration: none; font-size: 13px; font-weight: 600; }
+    .sn-jump a small { color: #6d7186; font-weight: 400; margin-left: 2px; }
+    .sn-jump a:hover { border-color: #c9c5f5; }
     .sn-empty { grid-column: 1 / -1; text-align: center; padding: 36px 16px; background: #fff; border: 1px dashed #d8d6f5; border-radius: 12px; }
     .sn-empty p { margin: 6px 0 0; color: #6d7186; font-size: 13px; }
   `],
@@ -56,6 +76,30 @@ export class StudentNotesComponent {
   protected readonly notes = signal<StudentNoteRow[]>([]);
   protected readonly loaded = signal(false);
   protected readonly error = signal('');
+  /** Notes by subject, then by syllabus chapter in syllabus order; notes without a chapter come last. */
+  protected readonly groups = computed(() => {
+    const bySubject = new Map<string, StudentNoteRow[]>();
+    for (const n of this.notes()) {
+      const key = n.subject.trim() || 'Other';
+      bySubject.set(key, [...(bySubject.get(key) ?? []), n]);
+    }
+    return [...bySubject.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([subject, list]) => {
+      const byChapter = new Map<string, { title: string; position: number; notes: StudentNoteRow[] }>();
+      for (const n of list) {
+        const title = n.chapter || 'Other notes';
+        const entry = byChapter.get(title) ?? { title, position: n.chapter ? n.chapterPosition ?? 9_000 : 10_000, notes: [] };
+        entry.notes.push(n);
+        byChapter.set(title, entry);
+      }
+      const chapters = [...byChapter.values()].sort((a, b) => a.position - b.position || a.title.localeCompare(b.title));
+      return { subject, count: list.length, chapters };
+    });
+  });
+
+  protected jump(event: Event, index: number): void {
+    event.preventDefault();
+    document.getElementById('sn-' + index)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 
   constructor() {
     this.api.get<StudentNoteRow[]>('me/student/notes').subscribe({

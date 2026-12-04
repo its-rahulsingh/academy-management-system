@@ -4,6 +4,11 @@ import { Api, FormState, Notify, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { Permission, Subject, SubjectRef } from '../../core/models';
 import { UI } from '../../shared/ui';
+import { SLIDE_FORMATS } from '../teaching/teaching-model';
+
+function blankSubject() {
+  return { id: '', name: '', code: '', active: true, slideFormat: '' as string, slideGuide: '' };
+}
 
 /**
  * Tick boxes for choosing subjects from the master. Offers active subjects, plus any inactive ones already
@@ -69,12 +74,13 @@ export class SubjectPickerComponent {
 
     <div class="surface table-scroll">
       <table>
-        <thead><tr><th>SUBJECT</th><th>CODE</th><th>COURSES</th><th>FACULTY</th><th>TESTS</th><th>STATUS</th><th></th></tr></thead>
+        <thead><tr><th>SUBJECT</th><th>CODE</th><th>SLIDES</th><th>COURSES</th><th>FACULTY</th><th>TESTS</th><th>STATUS</th><th></th></tr></thead>
         <tbody>
           @for (s of subjects(); track s.id) {
             <tr [class.dimmed]="!s.active">
               <td><strong>{{ s.name }}</strong></td>
               <td>{{ s.code || '—' }}</td>
+              <td>{{ formatLabel(s.slideFormat) }}@if (s.slideGuide) { <small>+ own instructions</small> }</td>
               <td>{{ s.courses }}</td>
               <td>{{ s.faculty }}</td>
               <td>{{ s.tests }}</td>
@@ -86,7 +92,7 @@ export class SubjectPickerComponent {
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="7" class="empty">No subjects yet. Add the subjects you teach, then link them to your courses.</td></tr>
+            <tr><td colspan="8" class="empty">No subjects yet. Add the subjects you teach, then link them to your courses.</td></tr>
           }
         </tbody>
       </table>
@@ -98,6 +104,18 @@ export class SubjectPickerComponent {
           <div><label for="name">Subject name *</label><input id="name" [(ngModel)]="model.name" maxlength="100" placeholder="e.g. Physics" /></div>
           <div><label for="code">Short code</label><input id="code" [(ngModel)]="model.code" maxlength="12" placeholder="e.g. PHY" /></div>
         </div>
+        <fieldset class="choice-group">
+          <legend>Slide format in the teaching studio</legend>
+          @for (f of formats; track f.value) {
+            <label class="choice"><input type="radio" name="slideFormat" [value]="f.value" [(ngModel)]="model.slideFormat" /> <span><strong>{{ f.label }}</strong><small>{{ f.blurb }}</small></span></label>
+          }
+          @if (!model.id) {
+            <label class="choice"><input type="radio" name="slideFormat" value="" [(ngModel)]="model.slideFormat" /> <span><strong>Choose from the name</strong><small>Maths, Physics, Chemistry and Accounts get Numericals; Biology and Geography get Diagrams; others get Theory</small></span></label>
+          }
+        </fieldset>
+        <label for="guide">Instructions for this subject's slides <span class="muted">(optional)</span></label>
+        <textarea id="guide" rows="3" [(ngModel)]="model.slideGuide" maxlength="600" placeholder="e.g. Write every formula on its own line. End each chapter with 5 practice sums."></textarea>
+        <p class="helper">The AI follows these when it makes slides for this subject. {{ 600 - model.slideGuide.length }} characters left.</p>
         @if (model.id) {
           <label class="check"><input type="checkbox" [(ngModel)]="model.active" /> Active</label>
           <p class="helper">An inactive subject keeps its tests and links but cannot be added to more courses, faculty or new tests. Renaming changes the name everywhere, including past tests.</p>
@@ -114,7 +132,12 @@ export class SubjectsComponent {
   protected readonly subjects = signal<Subject[]>([]);
   protected readonly error = signal('');
   protected readonly form = new FormState();
-  protected model = { id: '', name: '', code: '', active: true };
+  protected model = blankSubject();
+  protected readonly formats = SLIDE_FORMATS;
+
+  protected formatLabel(format: string): string {
+    return SLIDE_FORMATS.find(f => f.value === format)?.label ?? 'Theory';
+  }
 
   constructor() {
     this.load();
@@ -125,12 +148,16 @@ export class SubjectsComponent {
   }
 
   protected open(s?: Subject): void {
-    this.model = s ? { id: s.id, name: s.name, code: s.code, active: s.active } : { id: '', name: '', code: '', active: true };
+    this.model = s
+      ? { id: s.id, name: s.name, code: s.code, active: s.active, slideFormat: s.slideFormat ?? 'theory', slideGuide: s.slideGuide ?? '' }
+      : blankSubject();
     this.form.show();
   }
 
   protected save(): void {
-    const { id, ...body } = this.model;
+    const { id, slideFormat, ...rest } = this.model;
+    // No format picked for a new subject: the server chooses one from the name.
+    const body = { ...rest, slideFormat: slideFormat || null };
     if (!body.name.trim()) return this.form.fail('Enter the subject name.');
     this.form.submit(id ? this.api.put(`subjects/${id}`, body) : this.api.post('subjects', body), () => {
       this.notify.success('Subject saved');

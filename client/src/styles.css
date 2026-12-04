@@ -97,6 +97,7 @@ h1, h2, h3 { letter-spacing: -.04em; }
 .performance-line b { font-size: 11px; }
 .positive { color: #20a779; }
 .negative { color: #c7834a; }
+.tier-chip { display: inline-block; margin: 0 4px 2px 0; padding: 2px 7px; border-radius: 99px; background: #efedff; color: #5147df; font-size: 11px; font-weight: 700; text-transform: capitalize; }
 .filter-bar, .sub-actions { display: flex; gap: 10px; align-items: center; margin: 20px 0 13px; }
 .filter-bar input, .sub-actions input { width: 260px; max-width: 60%; font-size: 11px; }
 .filter-bar select { width: 155px; font-size: 11px; }

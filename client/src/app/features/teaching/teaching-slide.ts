@@ -1,5 +1,5 @@
 import { Component, computed, input } from '@angular/core';
-import { SlideDeck, questionNumber } from './teaching-model';
+import { SlideDeck, pointsOf, slideLabel } from './teaching-model';
 
 /**
  * One slide drawn the way it looks in the PowerPoint: the academy's logo and name, the subject label and number,
@@ -30,13 +30,29 @@ import { SlideDeck, questionNumber } from './teaching-model';
         @if (s.type === 'title') {
           <div class="ts-slide-title">{{ s.question }}<small>{{ deck().subject }}</small></div>
         } @else {
-          @if (s.type !== 'blank') { <div class="ts-slide-q" [class.big]="s.space === 'small'">{{ s.question }}</div> }
-          @if (s.options?.length) {
-            <div class="ts-slide-options">
-              @for (o of s.options!; track $index; let k = $index) { <span>({{ letter(k) }}) {{ o }}</span> }
+          @if (s.type === 'points') {
+            <div class="ts-slide-body">
+              <ul class="ts-slide-points">
+                @for (p of points(); track $index) { <li><i></i><span>{{ p }}</span></li> }
+              </ul>
+              @if (s.image) { <img class="ts-slide-img" [src]="s.image" alt="" /> }
             </div>
+          } @else {
+            @if (s.type !== 'blank') { <div class="ts-slide-q" [class.big]="s.space === 'small' && !s.image">{{ s.question }}</div> }
+            @if (s.options?.length) {
+              <div class="ts-slide-options">
+                @for (o of s.options!; track $index; let k = $index) { <span>({{ letter(k) }}) {{ o }}</span> }
+              </div>
+            }
+            @if (s.image) {
+              <div class="ts-slide-body">
+                <img class="ts-slide-img" [src]="s.image" alt="" />
+                <div class="ts-slide-work"><span>{{ workLabel() }}</span></div>
+              </div>
+            } @else {
+              <div class="ts-slide-work"><span>{{ workLabel() }}</span></div>
+            }
           }
-          <div class="ts-slide-work"><span>{{ workLabel() }}</span></div>
         }
         <div class="ts-slide-foot"><span>{{ footer() }}</span><span class="ts-powered">Powered by Ojas</span><span>{{ index() + 2 }}</span></div>
       }
@@ -55,12 +71,8 @@ export class TeachingSlideComponent {
   protected readonly slide = computed(() => this.deck().slides[this.index()] ?? null);
   protected readonly coverLine = computed(() => [this.deck().subject, this.deck().className].filter(Boolean).join('  ·  '));
   protected readonly footer = computed(() => [this.academyName(), this.deck().subject, this.deck().title].filter(Boolean).join(' · '));
-  protected readonly label = computed(() => {
-    const s = this.slide();
-    if (!s) return '';
-    if (s.type === 'blank') return (s.question || 'BOARD').toUpperCase().slice(0, 30);
-    return `${this.deck().pattern} ${String(questionNumber(this.deck().slides, this.index())).padStart(2, '0')}`;
-  });
+  protected readonly label = computed(() => slideLabel(this.deck(), this.index()));
+  protected readonly points = computed(() => pointsOf(this.slide()?.question ?? ''));
   protected readonly workLabel = computed(() => (this.flat() ? '' : 'Work area'));
 
   protected letter(k: number): string {

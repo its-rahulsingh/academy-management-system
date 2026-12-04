@@ -35,6 +35,7 @@ public static class PlatformAnalytics
         group.MapGet("/usage", Usage);
         group.MapGet("/load", Load);
         group.MapGet("/capacity", Capacity);
+        group.MapGet("/ai", PlatformAiCost.Report);
         group.MapPut("/settings", SaveSettings);
     }
 

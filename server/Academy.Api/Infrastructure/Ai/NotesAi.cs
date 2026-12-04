@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Anthropic;
 using Anthropic.Models.Messages;
+using Academy.Api.Domain;
 using Academy.Api.Features;
 
 namespace Academy.Api.Infrastructure.Ai;
@@ -42,14 +43,45 @@ public sealed class NotesAi
         - Keep the language of the notes (Hindi stays Hindi, mixed stays mixed).
         - Types: "title" for a section heading; "mcq" when there are options (put them in "options", without the
           a)/b) labels); "numerical" for calculations; "derivation" for derive/prove; "concept" for define/explain;
-          "diagram" when the student must draw or label; "question" otherwise.
+          "diagram" when the student must draw or label; "points" for key points or revision notes the class reads
+          (3 to 6 short lines, each starting with "• ", answer may be empty); "question" otherwise.
+        - Follow the subject's format, given with the notes, and any instructions the academy added for the subject.
         - "space" is how much board space the solution needs: "small", "medium" or "large".
         - At most 150 slides. Leave out page numbers, headers, footers and repeated text from scanned pages.
         """;
 
+    /// <summary>How each subject format shapes the slides.</summary>
+    private static string FormatGuide(string format) => format switch
+    {
+        SlideFormats.Numericals => """
+            Format: NUMERICALS (maths, physics, chemistry, accounts).
+            - Open each topic with a "points" slide listing its key formulas and units.
+            - Every worked example or exercise becomes a "numerical" slide with all given values and units; in the
+              answer write Given, To find, Formula, the steps, and the final answer with units.
+            - Derivations are "derivation" slides; anything needing a figure (ray diagram, free-body diagram, graph,
+              apparatus) is a "diagram" slide that says what to draw.
+            - End each topic with practice problems from the notes as "numerical" or "mcq" slides.
+            """,
+        SlideFormats.Diagrams => """
+            Format: DIAGRAMS AND TERMS (biology, geography).
+            - Every figure becomes a "diagram" slide asking to draw or label it; list the parts to label in the answer.
+            - Key terms become "points" slides: the term, then a one-line meaning, 3 to 6 per slide.
+            - Processes and explanations become "concept" slides; quick checks become "mcq" slides.
+            """,
+        _ => """
+            Format: THEORY AND LANGUAGE (English, history, civics, languages).
+            - Explain with "points" slides: 3 to 6 short lines each, one idea per line.
+            - Definitions are "concept" slides; long-answer and practice questions are "question" slides.
+            - For grammar, give the rule as a "points" slide, then the examples and exercises as "question" slides.
+            - A passage or poem stays on one "question" slide with its questions; objective checks are "mcq" slides.
+            - End the chapter with a "points" summary slide of the main takeaways.
+            """
+    };
+
     /// <summary>Converts with the given model; also returns the tokens used, which the academy's credits are charged for.</summary>
     public async Task<(List<TeachingSlide> Slides, AiUsage Usage)> ConvertAsync(
-        string model, string subject, string className, string chapter, string text, NotesFile? file, CancellationToken ct)
+        string model, string subject, string className, string chapter, string text, NotesFile? file, string format, string guide,
+        CancellationToken ct)
     {
         if (_client is null) throw new NotesAiException("The AI converter is not set up.");
 
@@ -65,6 +97,8 @@ public sealed class NotesAi
         content.Add(new TextBlockParam
         {
             Text = $"Subject: {subject}\nClass: {(className.Length > 0 ? className : "not given")}\nChapter: {chapter}\n\n"
+                   + FormatGuide(format) + "\n"
+                   + (guide.Trim().Length > 0 ? $"The academy's instructions for this subject:\n<academy_instructions>\n{guide.Trim()}\n</academy_instructions>\n\n" : "")
                    + (text.Length > 0 ? $"Notes:\n<notes>\n{text}\n</notes>" : "The notes are in the attached file.")
         });
 

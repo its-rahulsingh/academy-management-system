@@ -99,7 +99,10 @@ const PORTAL_NAV = {
 export class PortalShellComponent {
   /** Which portal this is; set from the route's data. */
   readonly nav = input<keyof typeof PORTAL_NAV>('teacher');
-  protected readonly links = computed(() => PORTAL_NAV[this.nav()]);
+  /** The teacher's teaching studio right; the link is hidden until it is known, and for no access. */
+  private readonly studio = signal<string | null>(null);
+  protected readonly links = computed(() =>
+    PORTAL_NAV[this.nav()].filter(l => l.link !== '/teacher/teaching' || (this.studio() !== null && this.studio() !== 'None')));
   protected readonly auth = inject(AuthService);
   private readonly api = inject(Api);
   protected readonly yearService = inject(PortalYearService);
@@ -124,6 +127,7 @@ export class PortalShellComponent {
         error: () => undefined,
       });
     } else {
+      this.api.get<{ access: string }>('teaching/status').subscribe({ next: s => this.studio.set(s.access), error: () => this.studio.set('None') });
       this.api.get<{ years: PortalYear[] }>('me/faculty').subscribe({
         next: r => {
           const today = new Date().toISOString().slice(0, 10);

@@ -96,6 +96,7 @@ function sessionPay(minutes: number, hourlyRate: number): number {
                 @if (f.login) {
                   <small class="muted">Portal: {{ f.login.email }}{{ f.login.active ? '' : ' (disabled)' }}</small>
                 }
+                <small class="muted">Teaching studio: {{ studioLabel(f.teachingAccess) }}</small>
               </td>
               <td>
                 @if (f.payType === 'Hourly') {
@@ -249,6 +250,12 @@ function sessionPay(minutes: number, hourlyRate: number): number {
           <input id="rate" type="number" min="0.01" step="0.01" [(ngModel)]="model.hourlyRate" />
           <div class="helper">Log each class in minutes; pay is worked out from this rate. Changing the rate later does not re-price time already logged.</div>
         }
+        <fieldset class="choice-group">
+          <legend>Teaching studio</legend>
+          <label class="choice"><input type="radio" name="teachingAccess" value="None" [(ngModel)]="model.teachingAccess" /> <span><strong>No access</strong><small>The studio is hidden from their portal</small></span></label>
+          <label class="choice"><input type="radio" name="teachingAccess" value="View" [(ngModel)]="model.teachingAccess" /> <span><strong>View only</strong><small>Open, present and download slides shared with teachers of their subjects</small></span></label>
+          <label class="choice"><input type="radio" name="teachingAccess" value="Create" [(ngModel)]="model.teachingAccess" /> <span><strong>Can create</strong><small>Also make slides with AI, change their own and share them</small></span></label>
+        </fieldset>
         @if (model.id) {
           <label class="check"><input type="checkbox" [(ngModel)]="model.active" /> Currently teaching</label>
         }
@@ -437,7 +444,12 @@ export class FacultyComponent {
     return {
       id: '', fullName: '', email: '', phone: '', specialization: '',
       payType: 'Package' as FacultyPayType, agreedPayout: 0, hourlyRate: 0, active: true, subjectIds: [] as string[],
+      teachingAccess: 'None' as Faculty['teachingAccess'],
     };
+  }
+
+  protected studioLabel(access: Faculty['teachingAccess']): string {
+    return access === 'Create' ? 'can create' : access === 'View' ? 'view only' : 'no access';
   }
 
   protected subjectNames(f: Faculty): string {
@@ -539,7 +551,7 @@ export class FacultyComponent {
       ? {
           id: f.id, fullName: f.fullName, email: f.email, phone: f.phone, specialization: f.specialization,
           payType: f.payType, agreedPayout: f.agreedPayout, hourlyRate: f.hourlyRate, active: f.active,
-          subjectIds: f.subjects.map(s => s.id),
+          subjectIds: f.subjects.map(s => s.id), teachingAccess: f.teachingAccess ?? 'None',
         }
       : this.blank();
     this.form.show();

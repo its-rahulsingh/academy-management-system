@@ -1,6 +1,6 @@
 import { EnvironmentInjector, createComponent } from '@angular/core';
 import { InkMap, paintStroke } from './teaching-ink';
-import { SlideDeck, questionNumber } from './teaching-model';
+import { SlideDeck, slideLabel } from './teaching-model';
 import { TeachingSlideComponent } from './teaching-slide';
 
 /** Page image size in pixels (16:9, sharp enough to print on A4 landscape). */
@@ -208,8 +208,8 @@ function paintText(ctx: CanvasRenderingContext2D, node: Text, cs: CSSStyleDeclar
 function answerPages(deck: SlideDeck, academy: string): HTMLCanvasElement[] {
   const items = deck.slides
     .map((s, i) => ({ s, i }))
-    .filter(({ s }) => s.answer?.trim() && s.type !== 'title' && s.type !== 'blank')
-    .map(({ s, i }) => ({ label: `${deck.pattern} ${String(questionNumber(deck.slides, i)).padStart(2, '0')}`, question: s.question, answer: s.answer.trim() }));
+    .filter(({ s }) => s.answer?.trim() && s.type !== 'title' && s.type !== 'blank' && s.type !== 'points')
+    .map(({ s, i }) => ({ label: slideLabel(deck, i), question: s.question, answer: s.answer.trim() }));
   if (!items.length) return [];
 
   const family = getComputedStyle(document.documentElement).fontFamily || 'sans-serif';

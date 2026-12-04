@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { Api, FormState, Notify, errorMessage } from '../../core/api';
 import { UI, today } from '../../shared/ui';
 
-type Tab = 'business' | 'health' | 'usage' | 'load' | 'capacity';
+type Tab = 'business' | 'health' | 'usage' | 'load' | 'capacity' | 'ai';
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 function shiftDays(date: string, days: number): string {
@@ -59,6 +59,99 @@ function shiftDays(date: string, days: number): string {
 
     @if (!current() && !error()) {
       <p class="helper">Loading…</p>
+    }
+
+    @if (tab() === 'ai') {
+      <div class="filter-bar activity-filters">
+        <div class="segmented">
+          @for (m of aiRanges; track m.months) {
+            <button type="button" [class.active]="aiMonths() === m.months" (click)="aiMonths.set(m.months); load()">{{ m.label }}</button>
+          }
+        </div>
+      </div>
+    }
+
+    <!-- AI cost -->
+    @if (tab() === 'ai' && ai(); as a) {
+      <div class="stats four">
+        <article class="stat pink"><div class="stat-top">AI COST TO YOU</div><div class="stat-value">{{ a.totals.costInr | money }}</div><small>$ {{ a.totals.costUsd | number: '1.2-2' }} to Anthropic · {{ a.totals.conversions }} conversions</small></article>
+        <article class="stat green"><div class="stat-top">CREDIT PACKS SOLD</div><div class="stat-value">{{ a.totals.packRevenue | money }}</div><small>{{ a.totals.packsCoverPercent != null ? 'Covers ' + a.totals.packsCoverPercent + '% of the AI cost' : 'No AI cost yet' }}</small></article>
+        <article class="stat purple"><div class="stat-top">ALL REVENUE AFTER AI</div><div class="stat-value" [class.negative]="a.totals.marginAfterAi < 0">{{ a.totals.marginAfterAi | money }}</div><small>{{ (a.totals.packRevenue + a.totals.subscriptionRevenue) | money }} paid{{ a.totals.aiSharePercent != null ? ' · AI is ' + a.totals.aiSharePercent + '% of it' : '' }}</small></article>
+        <article class="stat white"><div class="stat-top">CREDITS GIVEN FREE</div><div class="stat-value">{{ a.totals.grantedCredits | number: '1.0-0' }}</div><small>Worth up to {{ a.totals.grantedCredits | money }} of AI</small></article>
+      </div>
+
+      <section class="surface">
+        <div class="surface-title"><h2>AI cost by month</h2><div class="chart-legend"><span><i class="removed"></i>AI cost</span><span><i class="created"></i>Credit packs sold</span></div></div>
+        <div class="timeline pair">
+          @for (m of a.months; track m.month) {
+            <div class="timeline-col" [title]="m.label + ': AI cost ₹' + m.costInr + ', packs sold ₹' + m.packRevenue">
+              <div class="timeline-bar duo">
+                <span class="removed" [style.height.%]="pct(m.costInr, aiMax())"></span>
+                <span class="created" [style.height.%]="pct(m.packRevenue, aiMax())"></span>
+              </div>
+              <small>{{ m.label.slice(0, 3) }}</small>
+            </div>
+          }
+        </div>
+        <div class="table-scroll gap-top">
+          <table>
+            <thead><tr><th>MONTH</th><th>ACADEMIES USING AI</th><th>CONVERSIONS</th><th>AI COST</th><th>IN USD</th><th>CREDITS USED</th><th>PACKS SOLD</th><th>SUBSCRIPTIONS PAID</th></tr></thead>
+            <tbody>
+              @for (m of a.months.slice().reverse(); track m.month) {
+                <tr>
+                  <td><strong>{{ m.label }}</strong></td>
+                  <td>{{ m.academies }}</td>
+                  <td>{{ m.conversions }}</td>
+                  <td>{{ m.costInr | money }}</td>
+                  <td>$ {{ m.costUsd | number: '1.2-4' }}</td>
+                  <td>{{ m.credits | number: '1.0-1' }}</td>
+                  <td class="positive">{{ m.packRevenue | money }}</td>
+                  <td>{{ m.subscriptionRevenue | money }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="surface table-scroll">
+        <div class="surface-title"><h2>Each academy, costliest first</h2><span>₹1 = ₹1 OF REAL COST · $1 = ₹{{ a.inrPerUsd }}</span></div>
+        <table>
+          <thead><tr><th>ACADEMY</th><th>PLAN</th><th>CONVERSIONS</th><th>AI COST</th><th>MODELS</th><th>FREE CREDITS</th><th>PACKS BOUGHT</th><th>SUBSCRIPTION PAID</th><th>LEFT AFTER AI</th><th>AI SHARE</th></tr></thead>
+          <tbody>
+            @for (r of a.academies; track r.tenantId) {
+              <tr>
+                <td><a [routerLink]="['/platform/academies', r.tenantId]"><strong>{{ r.academy }}</strong></a><small>{{ r.code }}</small></td>
+                <td>{{ r.plan || '—' }}<small>{{ r.monthlyCredits == null ? 'unlimited AI' : r.monthlyCredits + ' credits/month' }}</small></td>
+                <td>{{ r.conversions }}</td>
+                <td><strong>{{ r.costInr | money }}</strong><small>$ {{ r.costUsd | number: '1.2-4' }}</small></td>
+                <td>@for (m of r.byModel; track m.tier; let last = $last) {<span class="tier-chip">{{ m.tier }} {{ m.conversions }}</span>} @empty {—}</td>
+                <td>{{ r.grantedCredits ? (r.grantedCredits | number: '1.0-0') : '—' }}</td>
+                <td class="positive">{{ r.packRevenue | money }}</td>
+                <td>{{ r.subscriptionRevenue | money }}</td>
+                <td [class.negative]="r.marginAfterAi < 0" [class.positive]="r.marginAfterAi >= 0"><strong>{{ r.marginAfterAi | money }}</strong></td>
+                <td>@if (r.aiSharePercent != null) {<span [class.negative]="r.aiSharePercent >= 30">{{ r.aiSharePercent }}%</span>} @else if (r.costInr > 0) {<span class="negative">Not paying</span>} @else {—}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="10" class="helper">No AI used and nothing paid in this period.</td></tr>
+            }
+          </tbody>
+        </table>
+        <p class="helper gap-top">"Left after AI" is what the academy paid you in this period (subscription and credit packs) minus what its AI cost you. An AI share of 30% or more, or AI used by an academy that is not paying, is shown in red. Hosting and email are on the Capacity &amp; cost tab.</p>
+      </section>
+
+      @if (a.byModel.length) {
+        <section class="surface">
+          <div class="surface-title"><h2>Cost by model</h2></div>
+          @for (m of a.byModel; track m.tier) {
+            <div class="hbar-row user">
+              <span class="hbar-label"><strong>{{ m.tier }}</strong><small>{{ m.conversions }} conversions · about {{ m.averageInr | money }} each</small></span>
+              <div class="hbar"><span class="removed" [style.width.%]="pct(m.costUsd, a.byModel[0].costUsd || 1)"></span></div>
+              <b>$ {{ m.costUsd | number: '1.2-4' }}</b>
+            </div>
+          }
+        </section>
+      }
     }
 
     <!-- 1. Business growth -->
@@ -552,7 +645,19 @@ export class PlatformAnalyticsComponent {
     { id: 'usage', label: 'Feature usage' },
     { id: 'load', label: 'Peak hours & speed' },
     { id: 'capacity', label: 'Capacity & cost' },
+    { id: 'ai', label: 'AI cost' },
   ];
+  protected readonly aiRanges = [
+    { label: 'This month', months: 1 },
+    { label: '3 months', months: 3 },
+    { label: '6 months', months: 6 },
+    { label: '12 months', months: 12 },
+  ];
+  protected readonly aiMonths = signal(6);
+  protected readonly ai = signal<any>(null);
+  protected readonly aiMax = computed(() =>
+    Math.max(1, ...((this.ai()?.months ?? []) as any[]).flatMap(m => [m.costInr, m.packRevenue])),
+  );
   protected readonly ranges = [
     { label: 'Today', days: 1 },
     { label: '7 days', days: 7 },
@@ -580,7 +685,7 @@ export class PlatformAnalyticsComponent {
   protected readonly academyOptions = computed(() => this.academies());
   /** The data of the open tab, null while it loads. */
   protected readonly current = computed(() =>
-    ({ business: this.business, health: this.health, usage: this.usage, load: this.loadData, capacity: this.capacity })[this.tab()](),
+    ({ business: this.business, health: this.health, usage: this.usage, load: this.loadData, capacity: this.capacity, ai: this.ai })[this.tab()](),
   );
   protected readonly maxMoney = computed(() =>
     Math.max(1, ...((this.business()?.months ?? []) as any[]).flatMap(m => [m.mrr, m.collected])),
@@ -641,6 +746,9 @@ export class PlatformAnalyticsComponent {
         break;
       case 'capacity':
         this.api.get<any>('platform/analytics/capacity').subscribe({ next: d => this.capacity.set(d), error: fail });
+        break;
+      case 'ai':
+        this.api.get<any>('platform/analytics/ai', { months: this.aiMonths() }).subscribe({ next: d => this.ai.set(d), error: fail });
         break;
     }
   }

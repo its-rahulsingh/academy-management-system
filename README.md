@@ -214,11 +214,13 @@ payments and discounts, bills, or classes and payouts.
 **Teaching studio** (Super Admin, Admin, and faculty in their portal) turns a chapter's notes into a classroom
 presentation in the style used by coaching institutes: one question per slide, with space for the teacher to solve it.
 
-1. Enter the chapter, subject and class, then paste the notes or upload a Word file, text file, PDF or photo.
+1. Pick the course, subject and syllabus chapter (or type a title), then paste the notes or upload a Word file, text
+   file, PDF or photo.
 2. The slides are made: a section title for each heading, and one slide per question, with options for multiple choice
    and the answer or solution kept as the teacher's private answer.
 3. The teacher reviews and edits each slide (type, question, options, private answer, writing space), adds blank board
-   slides, reorders or deletes, and sets the style: the label on question slides ("QUESTION", "SOLVE", "CONCEPT CHECK";
+   slides and **key points** slides (short bullet points, no work area), adds a **picture** to any slide (a diagram or
+   figure, shrunk in the browser to fit), reorders or deletes, and sets the style: the label on question slides ("QUESTION", "SOLVE", "CONCEPT CHECK";
    chosen by subject), the colour and a blackboard or whiteboard look. The academy's logo and name are on every slide.
 4. **Download PowerPoint** builds the .pptx in the browser: a title slide, then the slides with a work area; each answer
    goes into the **presenter notes**, so the class sees only the question.
@@ -228,8 +230,38 @@ Claude, which handles any notes, PDFs and photos of notes, writes formulas in Un
 Hindi. The teacher picks the model: **Quick** (Claude Haiku 5.5), **Balanced** (Claude Sonnet 5.5) or **Best** (Claude
 Opus 5.5); `Teaching__Models__quick|balanced|best` swaps the model behind a choice. Without a key, without credits, or
 if the AI fails, built-in rules convert notes written the usual way (numbered lines, "Q1", "Example", options a–d,
-"Ans:" / "Solution:"); PDFs and photos then need AI. Decks are private to the teacher who made them; Super Admins and
-Admins see all of the academy's decks.
+"Ans:" / "Solution:"); PDFs and photos then need AI.
+
+**Who may use the studio.** Each faculty record has a **Teaching studio** setting, and it is **No access** for every
+teacher until an admin changes it (teachers who existed before this setting also start with no access):
+- *No access*: the studio is hidden from their portal and its pages answer 403.
+- *View only*: they open, present (with the pen and the phone remote) and download the slides shared with teachers of
+  their subjects, and read the answers. They cannot make, change, copy or share slides.
+- *Can create*: they also make slides with AI or the rules, change and share **their own** slides, and **make a copy**
+  of anyone else's to adapt it. Someone else's slides open read-only for them.
+- Super Admins and Admins can do everything with every deck. Classes taught (the writing) are seen by the teacher who
+  taught them and by Super Admins and Admins.
+
+**Course library.** Slides are arranged **course → subject → syllabus chapter**: the studio's **Course library** tab lists
+each subject of the chosen course with its syllabus chapters (taught ones ticked) and the slides for each chapter, with
+▶ to present and **＋ Make slides** to start a deck for that chapter. Slides linked to a chapter of the same name in
+another course show under that chapter too. **All presentations** lists every deck the login can see. A deck's subject
+and chapter can be changed in the editor; the courses it belongs to are set in **Who can see it**:
+- **Only me** (draft): its maker and the admins;
+- **Teachers**: also teachers with studio access who teach its subject (a teacher with no subjects set sees all shared
+  slides) — their reference for what to teach;
+- **Teachers and students**: also the students of its courses, as study material and revision notes.
+
+**Slide formats by subject.** Each subject on the **Subjects** page has a slide format and optional instructions
+(up to 600 characters, e.g. "End every chapter with 5 practice sums"). The AI follows both, and the built-in rules lean
+on the format:
+- *Numericals* (picked for Maths, Physics, Chemistry, Accounts, Statistics): formulas, worked examples, derivations and
+  practice problems with room to solve;
+- *Diagrams* (Biology, Geography, Science): diagrams to draw and label, key terms, short explanations, quick checks;
+- *Theory* (English, History, languages and the rest): key points, definitions, examples and summaries; the rules turn
+  plain paragraphs into key points slides.
+New subjects get a format from their name unless one is picked; the upgrade did the same for existing subjects and
+linked existing decks to the subject of the same name.
 
 **AI credits.** AI use is paid for in credits: **1 credit is ₹1 of real AI cost**, worked out from the tokens Claude
 reports for each conversion at Anthropic's price for the model and `Teaching__InrPerUsd` (default 88). So a cheaper
@@ -267,10 +299,10 @@ model uses fewer credits for the same chapter.
   and Wipe ink. Board and phone stay in step through a server-sent event stream; the server keeps only the slide number,
   in memory, per teacher and deck.
 
-**Sharing with students.** In the editor, **Share with students** publishes the deck to chosen courses, with or without
-the answers. Students of those courses find it under **Notes** in their portal: every slide, the answers if shared, and
-a download. They always see the latest saved version; the teacher's source notes are never sent. Unticking every course
-makes it private again.
+**Sharing with students.** With **Teachers and students** chosen, students of the deck's courses find it under **Notes** in
+their portal, grouped by subject and then by syllabus chapter: every slide, the answers if shared, and a download. They
+always see the latest saved version; the teacher's source notes are never sent. Choosing **Only me** or **Teachers**
+hides it from students again.
 
 **Classes taught.** Under the editor, **Classes taught** lists each class with how many slides have writing. The teacher
 can **View** it, **Continue** it on the board, download it as a **PDF**, or **Share with students** (off by default;

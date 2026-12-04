@@ -9,7 +9,7 @@ namespace Academy.Api.Features;
 /// <summary>The academy's subject master. Subjects are linked to courses and faculty, and every test is set in one.</summary>
 public static class SubjectEndpoints
 {
-    public sealed record SubjectRequest(string? Name, string? Code, bool Active = true);
+    public sealed record SubjectRequest(string? Name, string? Code, bool Active = true, string? SlideFormat = null, string? SlideGuide = null);
 
     public static void MapSubjectEndpoints(this RouteGroupBuilder academy)
     {
@@ -24,7 +24,7 @@ public static class SubjectEndpoints
             .OrderBy(s => s.Name)
             .Select(s => new
             {
-                s.Id, s.Name, s.Code, s.Active,
+                s.Id, s.Name, s.Code, s.Active, s.SlideFormat, s.SlideGuide,
                 Courses = db.CourseSubjects.Count(c => c.SubjectId == s.Id),
                 Faculty = db.FacultySubjects.Count(f => f.SubjectId == s.Id),
                 Tests = db.Tests.Count(t => t.SubjectId == s.Id)
@@ -35,6 +35,8 @@ public static class SubjectEndpoints
     {
         if (!Validate.Name(request.Name, Subject.MaxNameLength)) return "Enter the subject name.";
         if ((request.Code ?? "").Trim().Length > Subject.MaxCodeLength) return $"Keep the code to {Subject.MaxCodeLength} characters.";
+        if (request.SlideFormat is { } f && !SlideFormats.All.Contains(f)) return "Choose the slide format.";
+        if ((request.SlideGuide ?? "").Trim().Length > Subject.MaxSlideGuideLength) return $"Keep the slide instructions to {Subject.MaxSlideGuideLength} characters.";
         return null;
     }
 
@@ -47,7 +49,12 @@ public static class SubjectEndpoints
         var name = request.Name!.Trim();
         if (await NameTakenAsync(db, name, null, ct)) return ApiResults.Conflict("A subject with that name already exists.");
 
-        var subject = new Subject { Name = name, Code = Validate.Text(request.Code, Subject.MaxCodeLength).ToUpperInvariant(), Active = request.Active };
+        var subject = new Subject
+        {
+            Name = name, Code = Validate.Text(request.Code, Subject.MaxCodeLength).ToUpperInvariant(), Active = request.Active,
+            SlideFormat = request.SlideFormat ?? SlideFormats.Guess(name),
+            SlideGuide = Validate.Text(request.SlideGuide, Subject.MaxSlideGuideLength)
+        };
         db.Subjects.Add(subject);
         return await SaveAsync(db, Results.Created($"/api/subjects/{subject.Id}", new { subject.Id }), ct);
     }
@@ -64,6 +71,8 @@ public static class SubjectEndpoints
         subject.Name = name;
         subject.Code = Validate.Text(request.Code, Subject.MaxCodeLength).ToUpperInvariant();
         subject.Active = request.Active;
+        if (request.SlideFormat is { } format) subject.SlideFormat = format;
+        if (request.SlideGuide is not null) subject.SlideGuide = Validate.Text(request.SlideGuide, Subject.MaxSlideGuideLength);
         return await SaveAsync(db, Results.Ok(new { subject.Id }), ct);
     }
 

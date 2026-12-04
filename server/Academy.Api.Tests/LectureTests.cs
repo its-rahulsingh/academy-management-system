@@ -33,7 +33,7 @@ public sealed class LectureTests(AppFactory factory)
         var ravi = await academy.NewStudentAsync(maths, name: "Ravi Kumar");
         var meera = await academy.NewStudentAsync(science, name: "Meera Iyer");
         await academy.NewStudentAsync(empty, name: "Kabir Shah");
-        var facultyId = await FacultyPortalTests.FacultyAsync(academy);
+        var facultyId = await FacultyPortalTests.FacultyAsync(academy, teachingAccess: "Create");
         var portal = await FacultyPortalTests.PortalAsync(academy, facultyId);
 
         var options = await portal.GetJsonAsync("/api/lectures/options");
@@ -108,7 +108,7 @@ public sealed class LectureTests(AppFactory factory)
         var mine = (await student.GetJsonAsync("/api/me/student"))["attendance"]!;
         Assert.Equal("Absent", mine["recent"]!.AsArray().Single()!["mark"]!.GetValue<string>());
         Assert.Equal("Quadratic equations", mine["recent"]!.AsArray().Single()!["topic"]!.GetValue<string>());
-        Assert.Equal((await academy.Admin.GetJsonAsync($"/api/tests/report-cards/{asha}"))["attendance"]!["percent"]!.GetValue<decimal>(), 100m);
+        Assert.Equal(100m, (await academy.Admin.GetJsonAsync($"/api/tests/report-cards/{asha}"))["attendance"]!["percent"]!.GetValue<decimal>());
 
         // The office can correct the roll; the teacher's own list shows it as taken.
         Assert.Equal(HttpStatusCode.OK, (await academy.Admin.PutAsJsonAsync($"/api/lectures/{lectureId}/roll",

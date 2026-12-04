@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Academy.Api.Domain;
 using Academy.Api.Infrastructure.Usage;
 using Academy.Api.Tests.Support;
 using Microsoft.Extensions.DependencyInjection;
@@ -132,5 +133,31 @@ public sealed class PlatformAnalyticsTests(AppFactory factory)
         Assert.Equal(10, row["filesBytes"]!.GetValue<long>());
         Assert.True(row["emails30"]!.GetValue<int>() >= 1); // the welcome email
         Assert.Equal(HttpStatusCode.Forbidden, (await academy.Admin.GetAsync("/api/platform/analytics/capacity")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Ai_cost_is_shown_per_academy_and_month_for_the_owner_only()
+    {
+        var academy = await factory.NewAcademyAsync();
+        await factory.WithDbAsync(async db =>
+        {
+            db.AiCreditEntries.Add(new AiCreditEntry { TenantId = academy.Id, Kind = AiCreditKind.Charge, Credits = 8.8m, Tier = "balanced", Model = "claude-sonnet-5-5", CostUsd = 0.10m, Title = "Chapter 1" });
+            db.AiCreditEntries.Add(new AiCreditEntry { TenantId = academy.Id, Kind = AiCreditKind.Charge, Credits = 0.88m, Tier = "quick", Model = "claude-haiku-5-5", CostUsd = 0.01m, Title = "Chapter 2" });
+            db.AiCreditEntries.Add(new AiCreditEntry { TenantId = academy.Id, Kind = AiCreditKind.Grant, Credits = 50, Title = "Welcome" });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        var report = await academy.Owner.GetJsonAsync("/api/platform/analytics/ai?months=3");
+        Assert.Equal(3, report["months"]!.AsArray().Count);
+        var row = report["academies"]!.AsArray().Single(a => a!["tenantId"]!.GetValue<Guid>() == academy.Id)!;
+        Assert.Equal(2, row["conversions"]!.GetValue<int>());
+        Assert.Equal(0.11m, row["costUsd"]!.GetValue<decimal>());
+        Assert.Equal(decimal.Round(0.11m * report["inrPerUsd"]!.GetValue<decimal>(), 2), row["costInr"]!.GetValue<decimal>());
+        Assert.Equal(50m, row["grantedCredits"]!.GetValue<decimal>());
+        Assert.Equal("balanced", row["byModel"]!.AsArray()[0]!["tier"]!.GetValue<string>());
+        Assert.True(report["totals"]!["conversions"]!.GetValue<int>() >= 2);
+        Assert.True(report["months"]!.AsArray()[2]!["conversions"]!.GetValue<int>() >= 2);
+        Assert.Equal(HttpStatusCode.Forbidden, (await academy.Admin.GetAsync("/api/platform/analytics/ai")).StatusCode);
     }
 }

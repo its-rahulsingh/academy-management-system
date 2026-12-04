@@ -16,9 +16,9 @@ public sealed class FacultyPortalTests(AppFactory factory)
     private const double NearLat = 28.6319, NearLon = 77.2167;
     private const double FarLat = 28.6585, FarLon = 77.2167;
 
-    internal static async Task<Guid> FacultyAsync(TestAcademy academy, string name = "Navin Saw", string payType = "Hourly", decimal rate = 600)
+    internal static async Task<Guid> FacultyAsync(TestAcademy academy, string name = "Navin Saw", string payType = "Hourly", decimal rate = 600, string? teachingAccess = null)
     {
-        var response = await academy.Admin.PostAsJsonAsync("/api/faculty", new { fullName = name, payType, hourlyRate = rate, agreedPayout = 50000 });
+        var response = await academy.Admin.PostAsJsonAsync("/api/faculty", new { fullName = name, payType, hourlyRate = rate, agreedPayout = 50000, teachingAccess });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await response.ReadJsonAsync())["id"]!.GetValue<Guid>();
     }

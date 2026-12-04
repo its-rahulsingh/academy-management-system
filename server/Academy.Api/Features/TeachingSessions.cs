@@ -46,15 +46,17 @@ public static partial class TeachingSessions
         notes.MapGet("/{id:guid}/classes/{sid:guid}", StudentClass);
     }
 
+    /// <summary>Classes taught from a deck: a teacher sees their own; Super Admins and Admins see everyone's.</summary>
     private static IQueryable<TeachingSession> Sessions(AcademyDbContext db, ICurrentUser user, Guid deckId) =>
-        db.TeachingSessions.Where(s => s.DeckId == deckId && TeachingStudio.Visible(db, user).Any(d => d.Id == deckId));
+        db.TeachingSessions.Where(s => s.DeckId == deckId && TeachingStudio.Visible(db, user).Any(d => d.Id == deckId)
+            && (user.Role == Roles.SuperAdmin || user.Role == Roles.Admin || s.CreatedByUserId == user.UserId));
 
     private static object Shape(TeachingSession s) => new { s.Id, s.DeckId, s.Title, s.Shared, s.InkSlides, s.CreatedAtUtc, s.UpdatedAtUtc };
 
     private static async Task<IResult> List(Guid id, AcademyDbContext db, ICurrentUser user, CancellationToken ct)
     {
         if (!await TeachingStudio.Visible(db, user).AnyAsync(d => d.Id == id, ct)) return Results.NotFound();
-        var list = await db.TeachingSessions.AsNoTracking().Where(s => s.DeckId == id)
+        var list = await Sessions(db, user, id).AsNoTracking()
             .OrderByDescending(s => s.CreatedAtUtc).Take(200).ToListAsync(ct);
         return Results.Ok(list.Select(Shape));
     }

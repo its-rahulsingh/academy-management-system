@@ -85,3 +85,51 @@
 .ts-class .check { margin: 0; }
 .ts-only-ink { margin: 0 0 12px; }
 .ts-class-slides { display: grid; gap: 14px; max-width: 980px; }
+
+/* Course library */
+.ts-tabs { margin-bottom: 14px; }
+.ts-lib-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.ts-lib-bar label { margin: 0; font-weight: 700; }
+.ts-lib-bar select { width: auto; min-width: 220px; }
+.ts-lib-subject { margin-bottom: 14px; }
+.ts-lib-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.ts-lib-head h2 { margin: 0; font-size: 17px; }
+.ts-lib-chapter { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid #edf0f5; align-items: start; }
+.ts-lib-chapter-name { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
+.ts-lib-num { flex: none; width: 22px; height: 22px; border-radius: 50%; background: #f1f2f7; color: #4b5068; font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+.ts-lib-num.done { background: #e2f4ea; color: #2f7d5b; }
+.ts-lib-decks { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ts-lib-deck { display: inline-flex; align-items: stretch; border: 1px solid #e3e6ee; border-left: 4px solid var(--accent); border-radius: 10px; background: #fff; overflow: hidden; }
+.ts-lib-open { all: unset; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 13px; font-weight: 700; max-width: 320px; }
+.ts-lib-open > span { display: flex; flex-direction: column; min-width: 0; }
+.ts-lib-open small { font-weight: 400; font-size: 11px; color: #6d7186; }
+.ts-lib-open:hover, .ts-lib-play:hover { background: #f6f5ff; }
+.ts-lib-open:focus-visible, .ts-lib-play:focus-visible { outline: 2px solid #5147df; outline-offset: -2px; }
+.ts-lib-play { all: unset; cursor: pointer; padding: 0 12px; border-left: 1px solid #edf0f5; color: #5147df; display: grid; place-items: center; }
+.ts-shared.teachers { color: #3d3796; }
+.ts-shared.draft { color: #8a8ea3; font-weight: 600; }
+.ts-format-note { margin: 0 0 6px; }
+
+/* Who can see a deck */
+.ts-vis-list { display: grid; gap: 6px; }
+.ts-vis { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid #dfe3ec; border-radius: 10px; cursor: pointer; margin: 0; }
+.ts-vis input { position: absolute; opacity: 0; pointer-events: none; }
+.ts-vis strong { font-size: 13px; }
+.ts-vis small { font-size: 11px; color: #6d7186; font-weight: 400; }
+.ts-vis.active { border-color: #5147df; background: #f6f5ff; }
+.ts-vis:has(input:focus-visible) { outline: 2px solid #5147df; outline-offset: 2px; }
+
+/* Slide pictures and read-only details */
+.ts-picture { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.ts-picture img { width: 120px; height: 72px; object-fit: contain; background: #fff; border: 1px solid #e3e6ee; border-radius: 8px; }
+.ts-pick { margin: 0; display: inline-flex; align-items: center; padding: 7px 12px; border: 1px solid #d5d9e4; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; background: #fff; }
+.ts-pick input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.ts-pick:has(input:focus-visible) { outline: 2px solid #5147df; outline-offset: 2px; }
+.ts-answer-title { margin: 0 0 6px; font-size: 14px; }
+.ts-answer { margin: 0; white-space: pre-wrap; font-size: 14px; line-height: 1.5; }
+.ts-about { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 13px; }
+.ts-about dt { color: #6d7186; }
+.ts-about dd { margin: 0; font-weight: 600; }
+@media (max-width: 760px) {
+  .ts-lib-chapter { grid-template-columns: 1fr; gap: 6px; }
+}

@@ -1,11 +1,15 @@
 import { Component, EnvironmentInjector, computed, inject, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Api, Notify, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { UI } from '../../shared/ui';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TeachingInkedSlideComponent } from './teaching-ink';
-import { ACCENTS, AiTierKey, CreditShortfall, SLIDE_TYPES, SUBJECTS, SlideType, TeachingClass, TeachingDeck, TeachingDeckRow, TeachingSessionRow, TeachingSlide, TeachingStatus, creditsLeft, questionNumber } from './teaching-model';
+import {
+  ACCENTS, AiTierKey, CreditShortfall, DeckVisibility, SLIDE_FORMATS, SLIDE_TYPES, SUBJECTS, SlideFormat, SlideType, TeachingClass, TeachingDeck,
+  TeachingDeckRow, TeachingLibrary, TeachingOptions, TeachingSessionRow, TeachingSlide, TeachingStatus, VISIBILITIES, creditsLeft, questionNumber, slideImage,
+} from './teaching-model';
 import { downloadPdf, pdfName } from './teaching-pdf';
 import { downloadPptx } from './teaching-pptx';
 import { TeachingSlideComponent } from './teaching-slide';
@@ -19,9 +23,19 @@ type View = 'list' | 'new' | 'edit' | 'class';
  */
 @Component({
   selector: 'app-teaching-studio',
-  imports: [TeachingInkedSlideComponent, UI, TeachingSlideComponent],
+  imports: [NgTemplateOutlet, TeachingInkedSlideComponent, UI, TeachingSlideComponent],
   styleUrl: './teaching-studio.css',
   template: `
+    <ng-template #chip let-d>
+      <span class="ts-lib-deck" [style.--accent]="d.accent">
+        <button type="button" class="ts-lib-open" (click)="open(d.id)">
+          <b></b>
+          <span>{{ d.title }}<small>{{ d.slideCount }} slides · {{ d.mine ? 'You' : d.owner }} · {{ visibilityLabel(d.visibility) }}</small></span>
+        </button>
+        <button type="button" class="ts-lib-play" (click)="presentDeck(d.id)" [attr.aria-label]="'Present ' + d.title" title="Present">▶</button>
+      </span>
+    </ng-template>
+
     @if (view() === 'list') {
       <div class="page-header">
         <div>
@@ -29,9 +43,16 @@ type View = 'list' | 'new' | 'edit' | 'class';
           <h1>Presentations</h1>
           <p>Turn chapter notes into classroom slides: one question per slide, in your academy's style, with your answers kept private.</p>
         </div>
-        <button type="button" class="primary" (click)="startNew()">＋ New presentation</button>
+        @if (status()?.canCreate) { <button type="button" class="primary" (click)="startNew()">＋ New presentation</button> }
       </div>
+      @if (status()?.access === 'None') {
+        <div class="ts-empty">
+          <strong>You do not have access to the teaching studio yet</strong>
+          <p>An admin can give you access on your faculty record: view only, to present the academy's slides, or create, to make your own.</p>
+        </div>
+      }
       @if (status(); as st) {
+        @if (st.canCreate) {
         <div class="ts-status" [class.on]="aiLeft()" [class.low]="creditsLow()">
           <span>
             @if (!st.aiEnabled) {
@@ -73,37 +94,105 @@ type View = 'list' | 'new' | 'edit' | 'class';
             <div class="ts-actions"><button type="button" class="primary" [disabled]="busy()" (click)="saveSettings()">Save AI settings</button></div>
           </section>
         }
+        }
       }
       @if (error()) { <div class="alert" role="alert">{{ error() }}</div> }
+      @if (status() && status()!.access !== 'None') {
+      <div class="segmented ts-tabs" role="tablist">
+        <button type="button" role="tab" [class.active]="tab() === 'library'" [attr.aria-selected]="tab() === 'library'" (click)="tab.set('library')">Course library</button>
+        <button type="button" role="tab" [class.active]="tab() === 'all'" [attr.aria-selected]="tab() === 'all'" (click)="tab.set('all')">All presentations</button>
+      </div>
+      @if (tab() === 'library') {
+        @if (library(); as lib) {
+          @if (!lib.courses.length) {
+            <div class="ts-empty"><strong>No courses yet</strong><p>The library is arranged course by course, subject by subject and chapter by chapter. Add courses and their syllabus first.</p></div>
+          } @else {
+            <div class="ts-lib-bar">
+              <label for="ts-lib-course">Course</label>
+              <select id="ts-lib-course" [ngModel]="lib.courseId" (ngModelChange)="loadLibrary($event)">
+                @for (c of lib.courses; track c.id) { <option [value]="c.id">{{ c.name }}</option> }
+              </select>
+              <span class="muted small">Slides for each syllabus chapter. ▶ presents them; open one to read the answers or download it.</span>
+            </div>
+            @for (s of lib.subjects; track s.id) {
+              <section class="surface ts-lib-subject">
+                <div class="ts-lib-head"><h2>{{ s.name }}</h2><span class="tier-chip">{{ formatLabel(s.format) }}</span></div>
+                @for (c of s.chapters; track c.id; let n = $index) {
+                  <div class="ts-lib-chapter">
+                    <div class="ts-lib-chapter-name">
+                      <span class="ts-lib-num" [class.done]="c.done" [attr.title]="c.done ? 'Taught' : null">{{ c.done ? '✓' : n + 1 }}</span>
+                      <strong>{{ c.title }}</strong>
+                    </div>
+                    <div class="ts-lib-decks">
+                      @for (d of c.decks; track d.id) { <ng-container *ngTemplateOutlet="chip; context: { $implicit: d }" /> }
+                      @if (status()?.canCreate) {
+                        <button type="button" class="text-button" (click)="startNew({ courseId: lib.courseId ?? '', subjectId: s.id, chapterId: c.id, title: c.title })">＋ Make slides</button>
+                      } @else if (!c.decks.length) { <span class="muted small">No slides yet</span> }
+                    </div>
+                  </div>
+                } @empty {
+                  <p class="muted small">No syllabus chapters for {{ s.name }} in this course yet. Add them on the Syllabus page.</p>
+                }
+                @if (s.other.length) {
+                  <div class="ts-lib-chapter">
+                    <div class="ts-lib-chapter-name"><span class="ts-lib-num">·</span><strong>Other {{ s.name }} slides</strong></div>
+                    <div class="ts-lib-decks">@for (d of s.other; track d.id) { <ng-container *ngTemplateOutlet="chip; context: { $implicit: d }" /> }</div>
+                  </div>
+                }
+              </section>
+            } @empty {
+              <div class="ts-empty"><strong>No subjects in this course</strong><p>Link subjects to the course on the Subjects page.</p></div>
+            }
+            @if (lib.general.length) {
+              <section class="surface ts-lib-subject">
+                <div class="ts-lib-head"><h2>Not linked to a subject</h2></div>
+                <div class="ts-lib-decks">@for (d of lib.general; track d.id) { <ng-container *ngTemplateOutlet="chip; context: { $implicit: d }" /> }</div>
+              </section>
+            }
+          }
+        } @else {
+          <p class="muted">Loading the library…</p>
+        }
+      } @else {
       <div class="ts-grid">
         @for (d of decks(); track d.id) {
           <article class="ts-card" [style.--accent]="d.accent">
             <button type="button" class="ts-card-main" (click)="open(d.id)">
               <span class="ts-swatch" [class.light]="d.theme === 'Light'"><b>{{ d.pattern }}</b></span>
               <strong>{{ d.title }}</strong>
-              <small>{{ d.subject }}{{ d.className ? ' · ' + d.className : '' }} · {{ d.slideCount }} slides</small>
+              <small>{{ d.subject }}{{ d.chapter && d.chapter !== d.title ? ' · ' + d.chapter : '' }}{{ d.className ? ' · ' + d.className : '' }} · {{ d.slideCount }} slides</small>
               <small class="muted">{{ d.owner ? d.owner + ' · ' : '' }}{{ d.updatedAtUtc | day }} · {{ d.convertedBy === 'AI' ? 'AI' : 'Rules' }}</small>
-              @if (d.publishedCourses) { <small class="ts-shared">Shared with students · {{ d.publishedCourses }} {{ d.publishedCourses === 1 ? 'course' : 'courses' }}</small> }
+              @if (d.visibility === 'Students') { <small class="ts-shared">Teachers and students · {{ d.publishedCourses }} {{ d.publishedCourses === 1 ? 'course' : 'courses' }}</small> }
+              @else if (d.visibility === 'Teachers') { <small class="ts-shared teachers">Shared with teachers</small> }
+              @else { <small class="ts-shared draft">Draft · only {{ d.mine ? 'you' : d.owner }}</small> }
             </button>
             <div class="ts-card-actions">
               <button type="button" class="table-action" (click)="presentDeck(d.id)">▶ Present</button>
-              <button type="button" class="table-action" (click)="duplicate(d.id)">Duplicate</button>
-              @if (confirmDelete() === d.id) {
-                <button type="button" class="table-action danger-text" (click)="remove(d.id)">Confirm delete</button>
-                <button type="button" class="table-action" (click)="confirmDelete.set('')">Keep</button>
-              } @else {
-                <button type="button" class="table-action danger-text" (click)="confirmDelete.set(d.id)">Delete</button>
+              @if (status()?.canCreate) { <button type="button" class="table-action" (click)="duplicate(d.id)">Make a copy</button> }
+              @if (d.canEdit) {
+                @if (confirmDelete() === d.id) {
+                  <button type="button" class="table-action danger-text" (click)="remove(d.id)">Confirm delete</button>
+                  <button type="button" class="table-action" (click)="confirmDelete.set('')">Keep</button>
+                } @else {
+                  <button type="button" class="table-action danger-text" (click)="confirmDelete.set(d.id)">Delete</button>
+                }
               }
             </div>
           </article>
         } @empty {
-          <div class="ts-empty">
-            <strong>No presentations yet</strong>
-            <p>Start with a chapter's notes: paste them, or upload a Word file, PDF or photo.</p>
-            <button type="button" class="primary" (click)="startNew()">＋ New presentation</button>
-          </div>
+          @if (status()?.canCreate) {
+            <div class="ts-empty">
+              <strong>No presentations yet</strong>
+              <p>Start with a chapter's notes: paste them, or upload a Word file, PDF or photo.</p>
+              <button type="button" class="primary" (click)="startNew()">＋ New presentation</button>
+            </div>
+          } @else {
+            <div class="ts-empty"><strong>No presentations shared with you yet</strong><p>Slides that admins and other teachers share with teachers of your subjects appear here.</p></div>
+          }
         }
       </div>
+      }
+      }
     }
 
     @if (view() === 'new') {
@@ -118,14 +207,40 @@ type View = 'list' | 'new' | 'edit' | 'class';
       @if (error()) { <div class="alert" role="alert">{{ error() }}</div> }
       <section class="surface ts-form">
         <div class="three-fields">
-          <div><label for="ts-title">Chapter *</label><input id="ts-title" [(ngModel)]="form.title" maxlength="200" placeholder="e.g. Laws of Motion" /></div>
+          <div>
+            <label for="ts-course">Course</label>
+            <select id="ts-course" [(ngModel)]="form.courseId" (ngModelChange)="formCourseChanged()">
+              <option value="">Not for one course</option>
+              @for (c of options()?.courses ?? []; track c.id) { <option [value]="c.id">{{ c.name }}</option> }
+            </select>
+          </div>
           <div>
             <label for="ts-subject">Subject *</label>
-            <input id="ts-subject" [(ngModel)]="form.subject" maxlength="80" list="ts-subjects" placeholder="e.g. Physics" />
-            <datalist id="ts-subjects">@for (s of subjects; track s) { <option [value]="s"></option> }</datalist>
+            @if (options()?.subjects?.length) {
+              <select id="ts-subject" [(ngModel)]="form.subjectId" (ngModelChange)="formSubjectChanged()">
+                <option value="">Pick a subject</option>
+                @for (s of formSubjects(); track s.id) { <option [value]="s.id">{{ s.name }}</option> }
+              </select>
+            } @else {
+              <input id="ts-subject" [(ngModel)]="form.subject" maxlength="80" list="ts-subjects" placeholder="e.g. Physics" />
+              <datalist id="ts-subjects">@for (s of subjects; track s) { <option [value]="s"></option> }</datalist>
+            }
           </div>
+          <div>
+            <label for="ts-chapter">Syllabus chapter</label>
+            <select id="ts-chapter" [(ngModel)]="form.chapterId" (ngModelChange)="formChapterChanged()" [disabled]="!form.courseId || !form.subjectId">
+              <option value="">{{ !form.courseId || !form.subjectId ? 'Pick the course and subject' : formChapters().length ? 'Not a syllabus chapter' : 'No chapters in the syllabus yet' }}</option>
+              @for (c of formChapters(); track c.id) { <option [value]="c.id">{{ c.title }}</option> }
+            </select>
+          </div>
+        </div>
+        <div class="two-fields">
+          <div><label for="ts-title">Chapter / title *</label><input id="ts-title" [(ngModel)]="form.title" maxlength="200" placeholder="e.g. Laws of Motion" /></div>
           <div><label for="ts-class">Class / batch</label><input id="ts-class" [(ngModel)]="form.className" maxlength="80" placeholder="e.g. Class 11" /></div>
         </div>
+        @if (formFormat(); as f) {
+          <p class="helper ts-format-note">✦ <b>{{ f.label }}</b> slides: {{ f.blurb }} Admins set each subject's format on the Subjects page.</p>
+        }
         <label for="ts-notes">Paste the notes</label>
         <textarea id="ts-notes" rows="12" [(ngModel)]="form.notes" (ngModelChange)="refreshEstimate()" placeholder="Q1. State Newton's first law.&#10;Ans: ...&#10;&#10;Q2. A force of 10 N acts on 2 kg. Find the acceleration."></textarea>
         <div class="ts-or">or</div>
@@ -189,32 +304,43 @@ type View = 'list' | 'new' | 'edit' | 'class';
           <strong>{{ d.title }}</strong>
           <small>{{ d.slides.length }} slides · {{ d.convertedBy === 'AI' ? 'made with AI' : 'made with the built-in rules' }}{{ dirty() ? ' · unsaved changes' : '' }}</small>
         </div>
-        <button type="button" class="secondary" [disabled]="busy() || !dirty()" (click)="save()">{{ busy() ? 'Saving…' : 'Save' }}</button>
+        @if (d.canEdit) {
+          <button type="button" class="secondary" [disabled]="busy() || !dirty()" (click)="save()">{{ busy() ? 'Saving…' : 'Save' }}</button>
+        } @else if (status()?.canCreate) {
+          <button type="button" class="secondary" [disabled]="busy()" (click)="duplicate(d.id, true)">Make a copy</button>
+        }
         <button type="button" class="secondary" [disabled]="exporting()" (click)="download()">{{ exporting() ? 'Preparing…' : '⤓ PowerPoint' }}</button>
         <button type="button" class="secondary" [disabled]="!!pdfProgress()" (click)="pdfDeck()">{{ pdfProgress() || '⤓ PDF' }}</button>
         <button type="button" class="primary" [disabled]="busy()" (click)="present()">▶ Present</button>
       </div>
       @if (note()) { <div class="ts-status">{{ note() }}</div> }
+      @if (!d.canEdit) {
+        <div class="ts-status">Made by {{ d.owner || 'another teacher' }}. You can present it, write on it while teaching and download it{{ status()?.canCreate ? '. To change it for your class, make a copy.' : '.' }}</div>
+      }
       @if (error()) { <div class="alert" role="alert">{{ error() }}</div> }
 
       <div class="ts-editor">
         <aside class="ts-rail" aria-label="Slides">
           @for (s of d.slides; track $index; let i = $index) {
             <button type="button" class="ts-thumb" [class.active]="i === selected()" (click)="selected.set(i)">
-              <span class="ts-num">{{ s.type === 'title' ? '§' : s.type === 'blank' ? '□' : questionNumber(d.slides, i) }}</span>
+              <span class="ts-num">{{ s.type === 'title' ? '§' : s.type === 'blank' ? '□' : s.type === 'points' ? '•' : questionNumber(d.slides, i) }}</span>
               <span class="ts-thumb-text">{{ s.question || '(empty)' }}</span>
             </button>
           }
-          <div class="ts-rail-actions">
-            <button type="button" class="text-button" (click)="addSlide('question')">＋ Question</button>
-            <button type="button" class="text-button" (click)="addSlide('blank')">＋ Blank board</button>
-          </div>
+          @if (d.canEdit) {
+            <div class="ts-rail-actions">
+              <button type="button" class="text-button" (click)="addSlide('question')">＋ Question</button>
+              <button type="button" class="text-button" (click)="addSlide('points')">＋ Key points</button>
+              <button type="button" class="text-button" (click)="addSlide('blank')">＋ Blank board</button>
+            </div>
+          }
         </aside>
 
         <div class="ts-main">
           @if (current(); as s) {
             <app-teaching-slide [deck]="d" [index]="selected()" [academyName]="academyName()" [logoUrl]="logoUrl()" />
 
+            @if (d.canEdit) {
             <section class="surface ts-fields">
               <div class="two-fields">
                 <div>
@@ -230,8 +356,19 @@ type View = 'list' | 'new' | 'edit' | 'class';
                   </select>
                 </div>
               </div>
-              <label for="ts-q">{{ s.type === 'title' ? 'Section title' : s.type === 'blank' ? 'Board label (optional)' : 'Question on the slide' }}</label>
-              <textarea id="ts-q" rows="4" [ngModel]="s.question" (ngModelChange)="update({ question: $event })"></textarea>
+              <label for="ts-q">{{ s.type === 'title' ? 'Section title' : s.type === 'blank' ? 'Board label (optional)' : s.type === 'points' ? 'Points (one per line)' : 'Question on the slide' }}</label>
+              <textarea id="ts-q" [rows]="s.type === 'points' ? 7 : 4" [ngModel]="s.question" (ngModelChange)="update({ question: $event })"></textarea>
+              @if (s.type !== 'title' && s.type !== 'blank') {
+                <label>Picture <span class="muted">(a diagram or figure, optional)</span></label>
+                <div class="ts-picture">
+                  @if (s.image) { <img [src]="s.image" alt="Picture on this slide" /> }
+                  <label class="ts-pick">
+                    <input type="file" accept="image/png,image/jpeg,image/webp" (change)="pickImage($event)" />
+                    {{ s.image ? 'Change picture' : '＋ Add a picture' }}
+                  </label>
+                  @if (s.image) { <button type="button" class="table-action danger-text" (click)="update({ image: null })">Remove picture</button> }
+                </div>
+              }
               @if (s.type === 'mcq') {
                 <label>Options</label>
                 @for (o of s.options ?? []; track $index; let k = $index) {
@@ -244,7 +381,7 @@ type View = 'list' | 'new' | 'edit' | 'class';
                 @if ((s.options?.length ?? 0) < 6) { <button type="button" class="text-button" (click)="addOption()">＋ Option</button> }
               }
               @if (s.type !== 'title' && s.type !== 'blank') {
-                <label for="ts-a">Your answer / explanation <span class="muted">(private: presenter notes only)</span></label>
+                <label for="ts-a">{{ s.type === 'points' ? 'Your notes' : 'Your answer / explanation' }} <span class="muted">(private: presenter notes only)</span></label>
                 <textarea id="ts-a" rows="4" [ngModel]="s.answer" (ngModelChange)="update({ answer: $event })"></textarea>
               }
               <div class="ts-slide-actions">
@@ -253,13 +390,55 @@ type View = 'list' | 'new' | 'edit' | 'class';
                 <button type="button" class="secondary danger-text" [disabled]="d.slides.length === 1" (click)="deleteSlide()">Delete slide</button>
               </div>
             </section>
+            } @else if (s.answer.trim()) {
+              <section class="surface ts-fields">
+                <h3 class="ts-answer-title">{{ s.type === 'points' ? 'Notes for the teacher' : 'Answer / explanation' }}</h3>
+                <p class="ts-answer">{{ s.answer }}</p>
+              </section>
+            }
           }
         </div>
 
+        @if (!d.canEdit) {
+          <aside class="surface ts-design" aria-label="About">
+            <h3>About these slides</h3>
+            <dl class="ts-about">
+              <dt>Subject</dt><dd>{{ d.subject }}</dd>
+              @if (d.chapter) { <dt>Chapter</dt><dd>{{ d.chapter }}</dd> }
+              @if (d.className) { <dt>Class</dt><dd>{{ d.className }}</dd> }
+              <dt>Made by</dt><dd>{{ d.owner }}</dd>
+              <dt>Shared with</dt><dd>{{ visibilityLabel(d.visibility) }}</dd>
+              <dt>Updated</dt><dd>{{ d.updatedAtUtc | day }}</dd>
+            </dl>
+          </aside>
+        } @else {
         <aside class="surface ts-design" aria-label="Design">
           <h3>Presentation</h3>
-          <label for="ts-d-title">Chapter</label><input id="ts-d-title" [ngModel]="d.title" (ngModelChange)="patch({ title: $event })" maxlength="200" />
-          <label for="ts-d-subject">Subject</label><input id="ts-d-subject" [ngModel]="d.subject" (ngModelChange)="patch({ subject: $event })" maxlength="80" />
+          <label for="ts-d-title">Chapter / title</label><input id="ts-d-title" [ngModel]="d.title" (ngModelChange)="patch({ title: $event })" maxlength="200" />
+          <label for="ts-d-subject">Subject</label>
+          @if (options()?.subjects?.length) {
+            <select id="ts-d-subject" [ngModel]="d.subjectId ?? ''" (ngModelChange)="setSubject($event)">
+              <option value="">Not in the subject list</option>
+              @for (s of options()!.subjects; track s.id) { <option [value]="s.id">{{ s.name }}</option> }
+            </select>
+            @if (!d.subjectId) { <input aria-label="Subject name" [ngModel]="d.subject" (ngModelChange)="patch({ subject: $event })" maxlength="80" /> }
+          } @else {
+            <input id="ts-d-subject" [ngModel]="d.subject" (ngModelChange)="patch({ subject: $event })" maxlength="80" />
+          }
+          @if (d.subjectId) {
+            <label for="ts-d-course">Syllabus of</label>
+            <select id="ts-d-course" [ngModel]="chapterCourse()" (ngModelChange)="setChapterCourse($event)">
+              <option value="">Pick a course</option>
+              @for (c of subjectCourses(d.subjectId); track c.id) { <option [value]="c.id">{{ c.name }}</option> }
+            </select>
+            <label for="ts-d-chapter">Syllabus chapter</label>
+            <select id="ts-d-chapter" [ngModel]="d.chapterId ?? ''" (ngModelChange)="setChapter($event)">
+              <option value="">Not a syllabus chapter</option>
+              @if (d.chapterId && !hasChapter(d.chapterId)) { <option [value]="d.chapterId">{{ d.chapter }}</option> }
+              @for (c of deckChapters(); track c.id) { <option [value]="c.id">{{ c.title }}</option> }
+            </select>
+            <p class="helper">{{ formatLabel(d.format) }} format, set for the subject on the Subjects page.</p>
+          }
           <label for="ts-d-class">Class / batch</label><input id="ts-d-class" [ngModel]="d.className" (ngModelChange)="patch({ className: $event })" maxlength="80" />
           <h3 class="gap-top">Style</h3>
           <label for="ts-d-pattern">Label on question slides</label>
@@ -278,25 +457,38 @@ type View = 'list' | 'new' | 'edit' | 'class';
           </div>
           <p class="helper">The academy's logo and name appear on every slide. Answers are kept in the presenter notes, so the class sees only the question.</p>
 
-          <h3 class="gap-top">Share with students</h3>
+          <h3 class="gap-top">Who can see it</h3>
+          <div class="ts-vis-list" role="radiogroup" aria-label="Who can see it">
+            @for (v of visibilities; track v.value) {
+              <label class="ts-vis" [class.active]="shareVisibility() === v.value">
+                <input type="radio" name="ts-vis" [value]="v.value" [checked]="shareVisibility() === v.value" (change)="shareVisibility.set(v.value)" />
+                <strong>{{ v.label }}</strong>
+                <small>{{ v.blurb }}</small>
+              </label>
+            }
+          </div>
           @if (courses().length) {
+            <label class="gap-top">Courses</label>
             <div class="ts-courses">
               @for (c of courses(); track c.id) {
                 <label class="check"><input type="checkbox" [checked]="shareTo().includes(c.id)" (change)="toggleCourse(c.id)" /> {{ c.name }}</label>
               }
             </div>
-            <label class="check"><input type="checkbox" [ngModel]="shareAnswers()" (ngModelChange)="shareAnswers.set($event)" /> Students can see the answers</label>
-            <button type="button" class="secondary ts-publish" [disabled]="busy() || (!shareTo().length && !d.publishedAtUtc)" (click)="publish()">
-              {{ !shareTo().length ? 'Stop sharing' : d.publishedAtUtc ? 'Update sharing' : 'Publish to students' }}
-            </button>
-            <p class="helper">
-              @if (d.publishedAtUtc) { Shared with {{ d.courseIds.length }} {{ d.courseIds.length === 1 ? 'course' : 'courses' }} since {{ d.publishedAtUtc | day }}. }
-              Students read the slides in their portal and can download them; they always see your latest saved version.
-            </p>
+            <p class="helper">The course library lists the slides under these courses.</p>
           } @else {
-            <p class="helper">Add a course first: students see presentations shared with their course.</p>
+            <p class="helper">Add a course first: the library and students' notes are arranged by course.</p>
           }
+          @if (shareVisibility() === 'Students') {
+            <label class="check"><input type="checkbox" [ngModel]="shareAnswers()" (ngModelChange)="shareAnswers.set($event)" /> Students can see the answers</label>
+          }
+          <button type="button" class="secondary ts-publish" [disabled]="busy() || !sharingChanged()" (click)="publish()">Save sharing</button>
+          <p class="helper">
+            @if (d.publishedAtUtc) { Students of {{ d.courseIds.length }} {{ d.courseIds.length === 1 ? 'course' : 'courses' }} can read it since {{ d.publishedAtUtc | day }}; they always see your latest saved version. }
+            @else if (d.visibility === 'Teachers') { Teachers of {{ d.subject }} can open and present it. Students cannot see it. }
+            @else { Only you{{ d.mine ? '' : ', its maker,' }} and the academy's admins can see it. }
+          </p>
         </aside>
+        }
       </div>
 
       <section class="surface ts-classes" aria-labelledby="ts-classes-title">
@@ -358,6 +550,27 @@ export class TeachingStudioComponent {
   protected readonly accents = ACCENTS;
   protected readonly slideTypes = SLIDE_TYPES;
   protected readonly questionNumber = questionNumber;
+  protected readonly visibilities = VISIBILITIES;
+
+  /** Library: by course and chapter; all: every presentation this login can see. */
+  protected readonly tab = signal<'library' | 'all'>('library');
+  protected readonly library = signal<TeachingLibrary | null>(null);
+  protected readonly options = signal<TeachingOptions | null>(null);
+  /** Chapters of the course and subject picked on the new-presentation form. */
+  protected readonly formChapters = signal<{ id: string; title: string }[]>([]);
+  /** The course whose syllabus the open deck's chapter is picked from, and that syllabus's chapters. */
+  protected readonly chapterCourse = signal('');
+  protected readonly deckChapters = signal<{ id: string; title: string }[]>([]);
+  protected readonly shareVisibility = signal<DeckVisibility>('Draft');
+  /** The sharing on screen differs from the saved one. */
+  protected readonly sharingChanged = computed(() => {
+    const d = this.deck();
+    if (!d) return false;
+    const a = [...d.courseIds].sort().join();
+    const b = [...this.shareTo()].sort().join();
+    return d.visibility !== this.shareVisibility() || a !== b || (this.shareVisibility() === 'Students' && d.shareAnswers !== this.shareAnswers());
+  });
+  private readonly deckParam: string | null;
 
   protected readonly view = signal<View>('list');
   protected readonly status = signal<TeachingStatus | null>(null);
@@ -371,8 +584,7 @@ export class TeachingStudioComponent {
   protected readonly note = signal('');
   protected readonly confirmDelete = signal('');
   protected readonly file = signal<{ name: string; dataUrl: string } | null>(null);
-  protected form: { title: string; subject: string; className: string; notes: string; useAi: boolean; tier: AiTierKey } =
-    { title: '', subject: '', className: '', notes: '', useAi: true, tier: 'balanced' };
+  protected form: NewForm = blankForm();
   protected settings: { defaultTier: AiTierKey; teacherMonthlyCap: number | null } = { defaultTier: 'balanced', teacherMonthlyCap: null };
   protected readonly settingsOpen = signal(false);
   /** Credits each model would use for the notes on screen. */
@@ -427,22 +639,141 @@ export class TeachingStudioComponent {
   protected readonly logoUrl = computed(() => this.auth.tenant()?.logoUrl ?? null);
 
   constructor() {
-    this.loadStatus();
-    this.loadList();
-    this.api.get<{ id: string; name: string }[]>('teaching/courses').subscribe({ next: c => this.courses.set(c), error: () => this.courses.set([]) });
     // Back from presenting: reopen the deck that was on screen.
-    const deckId = inject(ActivatedRoute).snapshot.queryParamMap.get('deck');
-    if (deckId) this.open(deckId);
+    this.deckParam = inject(ActivatedRoute).snapshot.queryParamMap.get('deck');
+    this.loadStatus(true);
   }
 
-  private loadStatus(): void {
+  private loadStatus(first = false): void {
     this.api.get<TeachingStatus>('teaching/status').subscribe({
       next: s => {
         this.status.set(s);
         this.settings = { defaultTier: s.defaultTier, teacherMonthlyCap: s.credits.teacherCap };
+        // No access: the page says so and loads nothing else.
+        if (first && s.access !== 'None') this.loadAll();
       },
       error: e => this.error.set(errorMessage(e)),
     });
+  }
+
+  private loadAll(): void {
+    this.loadList();
+    this.loadLibrary();
+    this.api.get<{ id: string; name: string }[]>('teaching/courses').subscribe({ next: c => this.courses.set(c), error: () => this.courses.set([]) });
+    this.api.get<TeachingOptions>('teaching/options').subscribe({
+      next: o => { this.options.set(o); if (this.deck()) this.pickChapterCourse(this.deck()!); },
+      error: () => this.options.set({ courses: [], subjects: [] }),
+    });
+    if (this.deckParam) this.open(this.deckParam);
+  }
+
+  protected loadLibrary(courseId?: string | null): void {
+    const id = courseId ?? this.library()?.courseId ?? '';
+    this.api.get<TeachingLibrary>(`teaching/library${id ? '?courseId=' + id : ''}`).subscribe({
+      next: l => this.library.set(l),
+      error: e => this.error.set(errorMessage(e)),
+    });
+  }
+
+  protected formatLabel(format: SlideFormat): string {
+    return SLIDE_FORMATS.find(f => f.value === format)?.label ?? 'Theory';
+  }
+
+  protected visibilityLabel(v: DeckVisibility): string {
+    return v === 'Students' ? 'Teachers and students' : v === 'Teachers' ? 'Teachers' : 'Draft';
+  }
+
+  // ---- linking a deck to a course, subject and chapter ----
+
+  /** Subjects for the new-presentation form: the picked course's, or all. */
+  protected formSubjects(): TeachingOptions['subjects'] {
+    const o = this.options();
+    if (!o) return [];
+    const course = o.courses.find(c => c.id === this.form.courseId);
+    return course?.subjectIds.length ? o.subjects.filter(s => course.subjectIds.includes(s.id)) : o.subjects;
+  }
+
+  protected formFormat(): (typeof SLIDE_FORMATS)[number] | null {
+    const s = this.options()?.subjects.find(x => x.id === this.form.subjectId);
+    return s ? SLIDE_FORMATS.find(f => f.value === s.slideFormat) ?? null : null;
+  }
+
+  protected formCourseChanged(): void {
+    if (this.form.subjectId && !this.formSubjects().some(s => s.id === this.form.subjectId)) this.form.subjectId = '';
+    this.form.chapterId = '';
+    this.loadFormChapters();
+  }
+
+  protected formSubjectChanged(): void {
+    this.form.chapterId = '';
+    this.loadFormChapters();
+  }
+
+  /** A chapter names the presentation unless the teacher typed their own name. */
+  protected formChapterChanged(): void {
+    const chapter = this.formChapters().find(c => c.id === this.form.chapterId);
+    const previous = this.formChapters().some(c => c.title === this.form.title);
+    if (chapter && (!this.form.title.trim() || previous)) this.form.title = chapter.title;
+  }
+
+  private loadFormChapters(after?: () => void): void {
+    this.formChapters.set([]);
+    if (!this.form.courseId || !this.form.subjectId) return;
+    this.api.get<{ id: string; title: string }[]>(`teaching/chapters?courseId=${this.form.courseId}&subjectId=${this.form.subjectId}`)
+      .subscribe({ next: c => { this.formChapters.set(c); after?.(); }, error: () => this.formChapters.set([]) });
+  }
+
+  /** Courses that teach a subject (all courses when none is linked to it). */
+  protected subjectCourses(subjectId: string): { id: string; name: string }[] {
+    const all = this.options()?.courses ?? [];
+    const teaching = all.filter(c => c.subjectIds.includes(subjectId));
+    return teaching.length ? teaching : all;
+  }
+
+  protected hasChapter(id: string): boolean {
+    return this.deckChapters().some(c => c.id === id);
+  }
+
+  /** The course whose syllabus to show for the open deck: one of its own courses that teaches the subject. */
+  private pickChapterCourse(d: TeachingDeck): void {
+    const choices = d.subjectId ? this.subjectCourses(d.subjectId) : [];
+    const course = choices.find(c => d.courseIds.includes(c.id)) ?? choices[0];
+    this.setChapterCourse(course?.id ?? '');
+  }
+
+  protected setChapterCourse(courseId: string): void {
+    this.chapterCourse.set(courseId);
+    this.deckChapters.set([]);
+    const subjectId = this.deck()?.subjectId;
+    if (!courseId || !subjectId) return;
+    this.api.get<{ id: string; title: string }[]>(`teaching/chapters?courseId=${courseId}&subjectId=${subjectId}`)
+      .subscribe({ next: c => this.deckChapters.set(c), error: () => this.deckChapters.set([]) });
+  }
+
+  protected setSubject(id: string): void {
+    const d = this.deck();
+    const s = this.options()?.subjects.find(x => x.id === id);
+    if (!d) return;
+    this.patch({ subjectId: s?.id ?? null, subject: s?.name ?? d.subject, format: s?.slideFormat ?? d.format, chapterId: null, chapter: '' });
+    this.pickChapterCourse(this.deck()!);
+  }
+
+  protected setChapter(id: string): void {
+    const c = this.deckChapters().find(x => x.id === id);
+    this.patch({ chapterId: c?.id ?? (id || null), chapter: c?.title ?? (id ? this.deck()?.chapter ?? '' : '') });
+  }
+
+  protected async pickImage(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const chosen = input.files?.[0];
+    input.value = '';
+    if (!chosen) return;
+    try {
+      this.update({ image: await slideImage(chosen) });
+      this.error.set('');
+    } catch (e) {
+      this.error.set(e instanceof Error ? e.message : 'The picture could not be added.');
+    }
   }
 
   protected toggleSettings(): void {
@@ -491,8 +822,11 @@ export class TeachingStudioComponent {
     this.api.get<TeachingDeckRow[]>('teaching/decks').subscribe({ next: d => this.decks.set(d), error: e => this.error.set(errorMessage(e)) });
   }
 
-  protected startNew(): void {
-    this.form = { title: '', subject: '', className: '', notes: '', useAi: this.aiLeft(), tier: this.pickTier() };
+  /** A new presentation, for a chapter when started from the library. */
+  protected startNew(preset?: Partial<NewForm>): void {
+    this.form = { ...blankForm(), useAi: this.aiLeft(), tier: this.pickTier(), ...preset };
+    this.formChapters.set([]);
+    this.loadFormChapters();
     this.file.set(null);
     this.fileSize = { chars: 0, pdfPages: 0, photo: false };
     this.estimate.set(null);
@@ -544,19 +878,22 @@ export class TeachingStudioComponent {
 
   protected convert(): void {
     this.shortfall.set(null);
-    if (!this.form.title.trim()) return this.error.set('Enter the chapter name.');
-    if (!this.form.subject.trim()) return this.error.set('Enter the subject.');
+    if (!this.form.title.trim() && !this.form.chapterId) return this.error.set('Enter the chapter name.');
+    if (!this.form.subject.trim() && !this.form.subjectId) return this.error.set('Pick the subject.');
     if (!this.form.notes.trim() && !this.file()) return this.error.set('Paste the notes or upload a file.');
     this.busy.set(true);
     this.error.set('');
-    const body = { ...this.form, fileName: this.file()?.name, fileDataUrl: this.file()?.dataUrl };
+    const body = {
+      ...this.form, courseId: this.form.courseId || null, subjectId: this.form.subjectId || null, chapterId: this.form.chapterId || null,
+      fileName: this.file()?.name, fileDataUrl: this.file()?.dataUrl,
+    };
     this.api.post<{ deck: TeachingDeck; note: string | null; credits: number | null }>('teaching/decks', body).subscribe({
       next: r => {
         this.busy.set(false);
         this.showDeck(r.deck);
         this.note.set([r.note, r.credits ? `This conversion used ${r.credits} AI credits.` : ''].filter(Boolean).join(' '));
         this.notify.success(`${r.deck.slides.length} slides ready — review them, then present or download`);
-        this.loadList();
+        this.refresh();
         this.loadStatus();
       },
       error: e => {
@@ -581,6 +918,8 @@ export class TeachingStudioComponent {
     this.deck.set(d);
     this.shareTo.set([...(d.courseIds ?? [])]);
     this.shareAnswers.set(d.shareAnswers);
+    this.shareVisibility.set(d.visibility);
+    this.pickChapterCourse(d);
     this.selected.set(0);
     this.dirty.set(false);
     this.view.set('edit');
@@ -595,9 +934,15 @@ export class TeachingStudioComponent {
     this.confirmLeave = false;
     this.error.set('');
     this.view.set('list');
-    this.loadList();
+    this.refresh();
   }
   private confirmLeave = false;
+
+  /** Reloads the list and the library after a change. */
+  private refresh(): void {
+    this.loadList();
+    if (this.library()) this.loadLibrary();
+  }
 
   // ---- editing ----
   protected patch(change: Partial<TeachingDeck>): void {
@@ -619,6 +964,7 @@ export class TeachingStudioComponent {
     const next = { ...d.slides[i], ...change };
     if (change.type === 'mcq' && !next.options?.length) next.options = ['', '', '', ''];
     if (change.type && change.type !== 'mcq') next.options = null;
+    if (change.type === 'title' || change.type === 'blank') next.image = null;
     this.setSlides(d.slides.map((s, k) => (k === i ? next : s)));
   }
 
@@ -640,7 +986,8 @@ export class TeachingStudioComponent {
     const d = this.deck();
     if (!d) return;
     const at = this.selected() + 1;
-    const slide: TeachingSlide = { type, question: type === 'blank' ? '' : 'New question', answer: '', space: type === 'blank' ? 'large' : 'medium' };
+    const question = type === 'blank' ? '' : type === 'points' ? 'First point\nSecond point\nThird point' : 'New question';
+    const slide: TeachingSlide = { type, question, answer: '', space: type === 'blank' ? 'large' : type === 'points' ? 'small' : 'medium' };
     this.setSlides([...d.slides.slice(0, at), slide, ...d.slides.slice(at)]);
     this.selected.set(at);
   }
@@ -670,7 +1017,10 @@ export class TeachingStudioComponent {
     if (!d) return;
     this.busy.set(true);
     this.error.set('');
-    const body = { title: d.title, subject: d.subject, className: d.className, pattern: d.pattern, accent: d.accent, theme: d.theme, slides: d.slides };
+    const body = {
+      title: d.title, subject: d.subject, className: d.className, pattern: d.pattern, accent: d.accent, theme: d.theme, slides: d.slides,
+      subjectId: d.subjectId, chapterId: d.chapterId,
+    };
     this.api.put<TeachingDeck>(`teaching/decks/${d.id}`, body).subscribe({
       next: saved => {
         this.busy.set(false);
@@ -799,27 +1149,34 @@ export class TeachingStudioComponent {
     this.shareTo.update(list => (list.includes(id) ? list.filter(x => x !== id) : [...list, id]));
   }
 
-  /** Shares the deck with the chosen courses' students (none: private again). Unsaved edits are saved first. */
+  /** Saves who can see the deck and its courses. Unsaved edits are saved first. */
   protected publish(): void {
     const d = this.deck();
     if (!d) return;
+    const visibility = this.shareVisibility();
+    if (visibility === 'Students' && !this.shareTo().length) return this.error.set('Tick the courses whose students should see the slides.');
     if (this.dirty()) return this.save(() => this.publish());
     this.busy.set(true);
     this.error.set('');
-    const stopping = !this.shareTo().length;
-    this.api.put<TeachingDeck>(`teaching/decks/${d.id}/publish`, { courseIds: this.shareTo(), shareAnswers: this.shareAnswers() }).subscribe({
+    this.api.put<TeachingDeck>(`teaching/decks/${d.id}/publish`, { courseIds: this.shareTo(), shareAnswers: this.shareAnswers(), visibility }).subscribe({
       next: saved => {
         this.busy.set(false);
         this.deck.set(saved);
-        this.notify.success(stopping ? 'Students can no longer see this presentation' : 'Shared with students');
+        this.shareVisibility.set(saved.visibility);
+        this.notify.success(visibility === 'Students' ? 'Shared with teachers and students' : visibility === 'Teachers' ? 'Shared with teachers' : 'Now a draft: only you and admins see it');
       },
       error: e => { this.busy.set(false); this.error.set(errorMessage(e)); },
     });
   }
 
-  protected duplicate(id: string): void {
+  /** A private copy to change; opened straight away when made from a deck on screen. */
+  protected duplicate(id: string, openIt = false): void {
     this.api.post<TeachingDeck>(`teaching/decks/${id}/duplicate`).subscribe({
-      next: () => { this.notify.success('Presentation duplicated'); this.loadList(); },
+      next: copy => {
+        this.notify.success('Copy made: it is yours to change');
+        this.refresh();
+        if (openIt) this.showDeck(copy);
+      },
       error: e => this.error.set(errorMessage(e)),
     });
   }
@@ -827,7 +1184,7 @@ export class TeachingStudioComponent {
   protected remove(id: string): void {
     this.confirmDelete.set('');
     this.api.delete(`teaching/decks/${id}`).subscribe({
-      next: () => { this.notify.success('Presentation deleted'); this.loadList(); },
+      next: () => { this.notify.success('Presentation deleted'); this.refresh(); },
       error: e => this.error.set(errorMessage(e)),
     });
   }
@@ -835,6 +1192,22 @@ export class TeachingStudioComponent {
   protected letter(k: number): string {
     return String.fromCharCode(97 + k);
   }
+}
+
+interface NewForm {
+  title: string;
+  subject: string;
+  className: string;
+  notes: string;
+  useAi: boolean;
+  tier: AiTierKey;
+  courseId: string;
+  subjectId: string;
+  chapterId: string;
+}
+
+function blankForm(): NewForm {
+  return { title: '', subject: '', className: '', notes: '', useAi: true, tier: 'balanced', courseId: '', subjectId: '', chapterId: '' };
 }
 
 /**

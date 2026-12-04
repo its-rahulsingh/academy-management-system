@@ -36,6 +36,8 @@ const FIXED_FAQS: string[][] = [
   ['Can you bring in our existing data?', 'Yes. Share your student and fee lists in Excel and we will help you load them, so you start with your real numbers.'],
   ['Is our data private?', 'Every academy has its own workspace and only sees its own records. Inside your academy, each role sees only what it needs.'],
   ['Can teachers fake attendance?', 'Not easily. QR codes change every 20 seconds and expire within a minute. Location check-ins and manual entries wait for your approval.'],
+  ['How does the AI for slides work, and what does it cost?', 'Teachers upload notes, a PDF or a photo, pick Quick, Balanced or Best, and get slides in about a minute. Each plan includes AI credits every month (1 credit is ₹1 of AI use), and you can buy more any time. Without AI, notes written the usual way still become slides for free.'],
+  ['Can we track student attendance class by class?', 'Yes. Teachers take the roll for every class on their phone. You get a monthly register, alerts for students absent several days in a row, and a list of everyone below 75%. Approved leave and holidays never count as absent.'],
   ['Do students see our fee details?', 'No. The student portal shows subjects, teachers, test results and report cards. Payment receipts go to the student by email.'],
 ];
 
@@ -56,6 +58,8 @@ const CONTACT_URL = whatsappLink('Hi, I would like to start using Ojas for my ac
       <header class="nav" [class.scrolled]="scrolled()">
         <button class="brand" (click)="go('top')"><img src="ojas-logo.svg" alt="" /><span>Ojas</span></button>
         <nav>
+          <button (click)="go('solutions')">Solutions</button>
+          <button (click)="go('logins')">Logins</button>
           <button (click)="go('features')">Features</button>
           <button (click)="go('tour')">Tour</button>
           <button (click)="go('security')">Security</button>
@@ -77,17 +81,18 @@ const CONTACT_URL = whatsappLink('Hi, I would like to start using Ojas for my ac
             <span class="lp-pill rv in"><i></i> {{ pricePill() }}</span>
           }
           <p class="lp-tag rv in">Empower Learning</p>
-          <h1 class="rv">The radiant way to <br class="br-d" /><span class="grad">run your academy.</span></h1>
+          <h1 class="rv">Stop chasing. <br class="br-d" /><span class="grad">Start teaching.</span></h1>
           <p class="rv">
-            Fees, faculty attendance, admissions, student portals and reports — one beautifully simple app,
-            built for coaching institutes and academies across India.
+            Ojas fixes the everyday problems of small academies: dues that slip, teachers who don’t show up, students who
+            quietly stop coming, syllabus that falls behind and hours lost making notes. One simple app for the owner,
+            the office, every teacher and every student.
           </p>
           <div class="hero-actions rv">
             <button class="btn glow lg" (click)="start()">Start free today <b>→</b></button>
             <button class="btn glass lg" (click)="openTour()"><span class="play">▶</span> Watch the 2-min tour</button>
           </div>
           <ul class="hero-points rv">
-            <li>No card needed</li><li>We set it up for you</li><li>Works on any phone</li>
+            <li>No card needed</li><li>We set it up for you</li><li>Works on any phone</li><li>6 logins, one academy</li>
           </ul>
         </div>
 
@@ -159,11 +164,46 @@ const CONTACT_URL = whatsappLink('Hi, I would like to start using Ojas for my ac
         </div>
       </section>
 
+      <!-- PROBLEMS → SOLUTIONS -->
+      <section class="sec" id="solutions">
+        <div class="eyebrow rv">PROBLEMS WE SOLVE</div>
+        <h2 class="rv">Every headache of a small academy, <span class="grad">solved.</span></h2>
+        <p class="lead rv">Coaching classes, tuition centres and institutes run into the same problems again and again. Here is what Ojas does about each one.</p>
+        <div class="sol-grid">
+          @for (x of solutions; track x.problem; let i = $index) {
+            <article class="sol tilt rv" [style.transition-delay.ms]="(i % 3) * 90">
+              <span class="sol-ico">{{ x.icon }}</span>
+              <small class="sol-p">THE PROBLEM</small>
+              <h3>{{ x.problem }}</h3>
+              <small class="sol-s">WITH OJAS</small>
+              <p>{{ x.solution }}</p>
+              <div class="sol-chips">@for (c of x.tools; track c) { <span>{{ c }}</span> }</div>
+            </article>
+          }
+        </div>
+      </section>
+
+      <!-- LOGINS -->
+      <section class="sec" id="logins">
+        <div class="eyebrow rv">ONE ACADEMY, SIX LOGINS</div>
+        <h2 class="rv">Everyone gets their own login. <br class="br-d" /><span class="grad">Each sees only their job.</span></h2>
+        <p class="lead rv">The owner sees everything. The front desk can’t see your profits. Teachers see their own classes and pay. Students see their own results. All with one academy code.</p>
+        <div class="logins">
+          @for (l of logins; track l.role; let i = $index) {
+            <article class="login tilt rv" [class.top]="i === 0" [style.transition-delay.ms]="(i % 3) * 90">
+              <div class="login-h"><span class="login-ico">{{ l.icon }}</span><div><h3>{{ l.role }}</h3><small>{{ l.who }}</small></div></div>
+              <ul>@for (c of l.can; track c) { <li>{{ c }}</li> }</ul>
+              <p class="login-no">🔒 {{ l.never }}</p>
+            </article>
+          }
+        </div>
+      </section>
+
       <!-- FEATURES BENTO -->
       <section class="sec" id="features">
         <div class="eyebrow rv">EVERYTHING IN ONE PLACE</div>
         <h2 class="rv">One app. <span class="grad">Every corner</span> of your academy.</h2>
-        <p class="lead rv">Ten tools that usually live in ten places — working together, on every device.</p>
+        <p class="lead rv">Sixteen tools that usually live in registers, Excel and WhatsApp — working together, on every device.</p>
 
         <div class="bento">
           <article class="tile t-fees tilt rv">
@@ -213,6 +253,51 @@ const CONTACT_URL = whatsappLink('Hi, I would like to start using Ojas for my ac
             <span class="tag">Faculty pay</span><h3>Package or hourly. Always right.</h3>
             <p>Payouts can never exceed what is owed.</p>
             <div class="vis formula">85 min <i>×</i> ₹600 <i>÷ 60 =</i> <b>₹850</b></div>
+          </article>
+
+          <article class="tile t-wide tilt rv">
+            <div class="tx"><span class="tag">Classes & student attendance</span><h3>Know who came to every class.</h3>
+              <p>Teachers take the roll in seconds on their phone. Students absent 3 days in a row, or below 75%, are flagged before they drop out. A monthly register prints or goes to Excel.</p></div>
+            <div class="vis roll">
+              @for (r of roll; track r[0]) {
+                <div><b>{{ r[0] }}</b>@for (m of ['P', 'L', 'A', 'E']; track m) {<i [class.on]="m === r[1]" [attr.data-m]="m">{{ m }}</i>}</div>
+              }
+            </div>
+          </article>
+
+          <article class="tile tilt rv">
+            <span class="tag">Timetable</span><h3>Classes that actually happen.</h3>
+            <p>Set the week once. See classes that were missed or started late, and which teacher is behind.</p>
+            <div class="vis tt">
+              <div><b>9:00</b>Physics · Mr. Iyer<em class="ok">On time</em></div>
+              <div><b>11:00</b>Maths · Mr. Rao<em class="late">12 min late</em></div>
+              <div><b>2:00</b>Biology · Ms. Khan<em class="miss">Not held</em></div>
+            </div>
+          </article>
+
+          <article class="tile tilt rv">
+            <span class="tag">Syllabus</span><h3>Never behind on the syllabus.</h3>
+            <p>Teachers tick chapters as they finish them. You see every course’s progress at a glance.</p>
+            <div class="vis meters">
+              @for (m of syllabus; track m[0]) {
+                <div><span>{{ m[0] }}</span><i><b [style.width.%]="m[1]"></b></i><em>{{ m[1] }}%</em></div>
+              }
+            </div>
+          </article>
+
+          <article class="tile tilt rv">
+            <span class="tag">Teaching studio · AI</span><h3>Notes to class slides in a minute.</h3>
+            <p>Upload notes, a PDF or a photo. AI turns them into slides in your academy’s style. Present live, write on them, share notes with students.</p>
+            <div class="vis formula">📄 notes <i>→</i> <b>✨ 18 slides</b></div>
+          </article>
+
+          <article class="tile tilt rv">
+            <span class="tag">Leave & holidays</span><h3>Leave without the WhatsApp mess.</h3>
+            <p>Students ask for leave in their portal. You approve in one tap, and approved leave never counts as absent.</p>
+            <div class="vis mini-list">
+              <div><b>Riya Sen · 2 days</b><em class="ok">Approved</em></div>
+              <div><b>Diwali · 1 Nov</b><em>Holiday</em></div>
+            </div>
           </article>
 
           <article class="tile tilt rv">
@@ -497,6 +582,50 @@ const CONTACT_URL = whatsappLink('Hi, I would like to start using Ojas for my ac
     .tile h3 { font-size: 22px; letter-spacing: -.03em; margin: 10px 0 8px; line-height: 1.2; } .tile p { margin: 0; color: var(--dim); font-size: 14px; line-height: 1.6; }
     .t-fees { grid-column: span 2; display: grid; grid-template-columns: 1fr 300px; gap: 24px; align-items: center; }
     .t-fees h3, .t-qr h3 { font-size: 30px; }
+    .bento { grid-auto-flow: dense; }
+    .t-wide { grid-column: span 2; display: grid; grid-template-columns: 1fr 260px; gap: 24px; align-items: center; }
+    .t-wide h3 { font-size: 26px; }
+    .vis.roll { display: grid; gap: 8px; }
+    .vis.roll div { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 12px; background: #ffffff08; border: 1px solid var(--line); }
+    .vis.roll b { flex: 1; font-size: 13px; }
+    .vis.roll i { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 800; color: #6f6d92; border: 1px solid var(--line); }
+    .vis.roll i.on[data-m='P'] { background: #17a367; color: #fff; border-color: #17a367; }
+    .vis.roll i.on[data-m='L'] { background: #ffb547; color: #2a1a00; border-color: #ffb547; }
+    .vis.roll i.on[data-m='A'] { background: #e5484d; color: #fff; border-color: #e5484d; }
+    .vis.roll i.on[data-m='E'] { background: #5e8bff; color: #fff; border-color: #5e8bff; }
+    .vis.tt { display: grid; gap: 6px; margin-top: 14px; }
+    .vis.tt div { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); }
+    .vis.tt b { color: #fff; width: 40px; }
+    .vis.tt em { margin-left: auto; font-style: normal; font-weight: 700; font-size: 11px; padding: 2px 8px; border-radius: 99px; }
+    .vis.tt em.ok { background: #17a36722; color: #6ee7b7; } .vis.tt em.late { background: #ffb54722; color: #ffcf85; } .vis.tt em.miss { background: #e5484d22; color: #ff9b9e; }
+
+    /* problems → solutions */
+    .sol-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 50px; text-align: left; }
+    .sol { position: relative; padding: 26px; border-radius: 22px; border: 1px solid var(--line); background: linear-gradient(160deg, #ffffff0a, #ffffff02);
+      transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform .25s, border-color .25s; }
+    .sol:hover { border-color: #7b6cff55; }
+    .sol-ico { font-size: 30px; }
+    .sol-p, .sol-s { display: block; font-size: 11px; font-weight: 800; letter-spacing: .12em; margin-top: 14px; }
+    .sol-p { color: #ff9b9e; } .sol-s { color: #6ee7b7; }
+    .sol h3 { font-size: 19px; line-height: 1.3; margin: 6px 0 4px; letter-spacing: -.02em; }
+    .sol p { margin: 6px 0 0; color: var(--dim); font-size: 14px; line-height: 1.6; }
+    .sol-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+    .sol-chips span { font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 99px; background: #7b6cff1f; color: #c9c2ff; }
+
+    /* logins */
+    .logins { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 50px; text-align: left; }
+    .login { padding: 26px; border-radius: 22px; border: 1px solid var(--line); background: #ffffff05;
+      transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform .25s, border-color .25s; }
+    .login.top { background: linear-gradient(160deg, #5147df33, #ffffff05); border-color: #7b6cff55; }
+    .login-h { display: flex; align-items: center; gap: 14px; }
+    .login-ico { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: #ffffff10; font-size: 24px; flex-shrink: 0; }
+    .login h3 { margin: 0; font-size: 20px; letter-spacing: -.02em; }
+    .login-h small { color: var(--dim); font-size: 13px; }
+    .login ul { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 8px; }
+    .login li { font-size: 14px; color: #d9d7f2; line-height: 1.45; padding-left: 22px; position: relative; }
+    .login li::before { content: '✓'; position: absolute; left: 0; color: #6ee7b7; font-weight: 800; }
+    .login-no { margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--dim); }
+
     .t-qr { grid-row: span 2; display: flex; flex-direction: column; justify-content: space-between; gap: 24px; }
     .vis { margin-top: 20px; }
     .rcpt { margin: 0; background: #fff; color: #1e2438; border-radius: 18px; padding: 18px; box-shadow: 0 30px 60px #0008; transform: rotate(3deg); }
@@ -615,7 +744,8 @@ const CONTACT_URL = whatsappLink('Hi, I would like to start using Ojas for my ac
       .nav nav { display: none; }
       .bento { grid-template-columns: 1fr 1fr; } .t-fees { grid-column: span 2; } .t-qr { grid-row: auto; grid-column: span 2; }
       .steps, .statband { grid-template-columns: 1fr 1fr; } .lstat:nth-child(2) { border-right: 0; } .lstat:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
-      .sec-grid, .pains { grid-template-columns: 1fr 1fr; }
+      .sec-grid, .pains, .sol-grid, .logins { grid-template-columns: 1fr 1fr; }
+      .t-wide { grid-template-columns: 1fr; }
       .float { display: none; }
     }
     @media (max-width: 680px) {
@@ -624,7 +754,7 @@ const CONTACT_URL = whatsappLink('Hi, I would like to start using Ojas for my ac
       .hero { padding-top: 120px; min-height: 0; }
       .orb { opacity: .4; } .br-d { display: none; }
       .dash-body { grid-template-columns: 1fr; } aside { display: none; } .dstats { grid-template-columns: 1fr 1fr; } .dash-row { grid-template-columns: 1fr; } .live { display: none; }
-      .bento, .sec-grid, .pains, .steps, .prices { grid-template-columns: 1fr; } .t-fees, .t-qr { grid-column: auto; } .t-fees { grid-template-columns: 1fr; }
+      .bento, .sec-grid, .pains, .steps, .prices, .sol-grid, .logins { grid-template-columns: 1fr; } .t-wide { grid-column: auto; } .t-fees, .t-qr { grid-column: auto; } .t-fees { grid-template-columns: 1fr; }
       .rcpt { transform: none; }
       .sec { padding-top: 90px; }
       .laptop { width: 100%; transform: none; } .phone-frame { display: none; } .chapters { margin-top: 30px; }
@@ -662,6 +792,32 @@ export class LandingComponent implements AfterViewInit, OnDestroy {
     ['💬', 'WhatsApp groups', 'Attendance by message, reminders by hand, and important things buried in chats.'],
   ];
   protected readonly marks = [['Physics', 86], ['Chemistry', 78], ['Biology', 92]] as const;
+  protected readonly roll = [['Aarav Shah', 'P'], ['Diya Nair', 'L'], ['Kabir Das', 'A'], ['Riya Sen', 'E']];
+  protected readonly syllabus = [['Physics', 72], ['Chemistry', 55], ['Maths', 88]] as const;
+  /** Common problems of small academies, and what Ojas does about each. */
+  protected readonly solutions = [
+    { icon: '💸', problem: 'Fees slip and dues pile up', solution: 'Every student’s fee, discount and balance in one place. Take cash, UPI or card, send the receipt by email instantly, and see who still owes what today.', tools: ['Fee ledger', 'Emailed receipts', 'Dues list', 'Reminders'] },
+    { icon: '🕒', problem: 'Teachers mark attendance for days they never came', solution: 'Teachers clock in by scanning a QR code that changes every 20 seconds, or by location. Anything entered by hand waits for your approval.', tools: ['QR clock-in', 'Location check-in', 'Approvals'] },
+    { icon: '🧮', problem: 'Faculty pay is worked out by hand, and argued over', solution: 'Package or hourly pay is calculated from the actual minutes taught. Teachers see their own hours and pay, so there is nothing to argue about.', tools: ['Hourly & package pay', 'Payouts', 'Teacher portal'] },
+    { icon: '🚪', problem: 'Students quietly stop coming', solution: 'A roll call for every class. Students absent 3 days in a row, or below 75% attendance, are flagged early, so you can call home before they drop out.', tools: ['Roll call', 'Absent streaks', 'Below-75% list', 'Monthly register'] },
+    { icon: '📅', problem: 'Classes are missed or start late, and you find out later', solution: 'Set the weekly timetable once. Ojas shows classes that were not held, late starts and each teacher’s record, and suggests the right class at clock-in.', tools: ['Timetable', 'Missed classes', 'Teacher accountability'] },
+    { icon: '📚', problem: 'The syllabus falls behind before exams', solution: 'Chapters for every course and subject. Teachers tick what they covered when they clock out, and you see progress per course at a glance.', tools: ['Syllabus tracking', 'Homework', 'Lecture log'] },
+    { icon: '✨', problem: 'Teachers spend hours making notes and slides', solution: 'Upload typed notes, a PDF or a photo of handwritten notes. AI turns them into neat slides in your academy’s colours, ready to present and to share with students.', tools: ['AI slides', 'Live presenting', 'Pen on slides', 'Student notes'] },
+    { icon: '🙋', problem: 'Students ask "what was taught, what’s the homework?"', solution: 'Each student has a portal with their timetable, homework, syllabus progress, attendance, test results and report cards, on their own phone.', tools: ['Student portal', 'Report cards', 'Homework'] },
+    { icon: '📝', problem: 'Leave requests and holidays get lost in WhatsApp', solution: 'Students ask for leave in their portal and you approve it in one tap. Approved leave and holidays never count as absence.', tools: ['Leave requests', 'Holidays', 'Excused marks'] },
+    { icon: '🧾', problem: 'Admissions on paper forms and phone calls', solution: 'Put a QR poster at your door or share a link. Parents fill the form online, and you approve it into a student with one click.', tools: ['Online admissions', 'QR poster'] },
+    { icon: '🕵️', problem: 'Money goes missing, and nobody knows who changed what', solution: 'Each person gets their own login with only the access their job needs. Payments are never deleted, only voided with a reason, and every change is logged.', tools: ['Roles', 'Voids, not deletes', 'Activity log', 'Alerts'] },
+    { icon: '📈', problem: 'You don’t know how the academy is really doing', solution: 'A live dashboard of fees collected, dues, expenses and attendance, a daily report of what happened, and day, week or month reports in Excel.', tools: ['Dashboard', 'Daily report', 'Excel reports', 'Expenses with bills'] },
+  ];
+  /** The logins an academy gets, and what each can and cannot see. */
+  protected readonly logins = [
+    { icon: '👑', role: 'Super Admin', who: 'The academy owner', can: ['Everything in the academy, including profits and reports', 'Creates logins for the team', 'Academic years, branding and subscription', 'Daily report and full activity log'], never: 'Nothing is hidden from the owner.' },
+    { icon: '🛠️', role: 'Admin', who: 'Your manager or centre head', can: ['Students, courses, faculty and fees', 'Timetable, syllabus, attendance and leave', 'Tests, reports and expenses', 'Approves teacher check-ins'], never: 'No subscription, branding or year-end settings.' },
+    { icon: '💼', role: 'Accountant', who: 'Whoever handles the money', can: ['Collects fees and issues receipts', 'Faculty payouts and expenses with bills', 'Financial reports and fee reminders'], never: 'No admissions, attendance or user management.' },
+    { icon: '🧑‍💼', role: 'Staff', who: 'The front desk', can: ['Admits students and collects fees', 'Takes class attendance', 'Enters test marks'], never: 'Never sees expenses, payouts or the academy’s totals.' },
+    { icon: '👩‍🏫', role: 'Teacher', who: 'Each faculty member, on their phone', can: ['Clocks in by QR or location', 'Takes the roll, ticks chapters, sets homework', 'Makes slides from notes with AI and presents them', 'Sees their own hours and pay'], never: 'Never sees fees, other teachers’ pay or the office screens.' },
+    { icon: '🎓', role: 'Student', who: 'Each student, on their phone', can: ['Timetable, homework and syllabus progress', 'Own attendance, test results and report cards', 'Class notes shared by teachers', 'Asks for leave'], never: 'Sees only their own records, never anyone else’s or any fee totals.' },
+  ];
   protected readonly pairBars = [[60, 30], [75, 40], [55, 35], [90, 45], [70, 30], [95, 50]];
   protected readonly qr = buildQr();
   protected readonly chapters = ['Sign-in & roles', 'Dashboard', 'Students', 'Admissions', 'Fees', 'Faculty pay', 'Faculty portal', 'Student portal', 'Tests', 'Expenses', 'Reports', 'Activity log', 'New year', 'Your brand'];
@@ -671,13 +827,13 @@ export class LandingComponent implements AfterViewInit, OnDestroy {
     ['Your team learns it in 30 min', 'Staff, accountant and teachers each see only what their job needs.'],
     ['Run everything from one app', 'Fees, attendance, admissions and reports — on any phone or computer.'],
   ];
-  protected readonly stats = [['6', 'roles, each with the right access'], ['20 s', 'QR code refresh — no proxy attendance'], ['0', 'payments ever deleted — only voided'], ['100%', 'private to your academy']];
+  protected readonly stats = [['6', 'logins, each with the right access'], ['20 s', 'QR code refresh — no proxy attendance'], ['0', 'payments ever deleted — only voided'], ['100%', 'private to your academy']];
   protected readonly security = [
     ['🏛️', 'A private workspace', 'Each academy signs in with its own code and only ever sees its own records.'],
-    ['🔑', 'Roles that fit', 'Super Admin, Admin, Accountant and Staff each see only what their job needs.'],
+    ['🔑', 'Roles that fit', 'Super Admin, Admin, Accountant, Staff, Teacher and Student each see only what they need.'],
     ['🧾', 'Voids, not deletes', 'Money entries are never edited away. Mistakes are voided with a reason, so totals always reconcile.'],
     ['🕵️', 'Full history', 'Every change is logged — who did what, and when — with flags for anything risky.'],
-    ['🔒', 'Account lockout', 'Five wrong passwords lock an account for 15 minutes. New logins must set their own password.'],
+    ['🔒', 'Account lockout', 'Ten wrong passwords lock an account for 15 minutes. New logins must set their own password.'],
     ['📱', 'Signed QR codes', 'Check-in codes are signed and expire in a minute, so a photo of one is useless later.'],
   ];
   /** The price list, from the plans the owner manages (Platform → Plans), so the website never drifts from real prices. */
@@ -706,7 +862,7 @@ export class LandingComponent implements AfterViewInit, OnDestroy {
     return this.freePlan() ? `Free for small classes · paid ${from}` : from.charAt(0).toUpperCase() + from.slice(1);
   });
 
-  protected readonly includes = ['Fees & receipts', 'Faculty attendance & pay', 'Online admissions', 'Student & teacher portals', 'Tests & report cards', 'Expenses with bills', 'Excel reports', 'Activity alerts', 'Emails in your academy’s name'];
+  protected readonly includes = ['Fees & receipts', 'Faculty attendance & pay', 'Class roll call & registers', 'Timetable & syllabus', 'Homework, leave & holidays', 'Online admissions', 'Student & teacher portals', 'Tests & report cards', 'Teaching studio slides', 'Expenses with bills', 'Excel reports', 'Activity alerts', 'Emails in your academy’s name'];
   protected readonly faqs = computed(() => {
     const free = this.freePlan();
     const paid = this.cheapest();

@@ -17,7 +17,7 @@ public static class FacultyEndpoints
     public sealed record FacultyRequest(
         string? FullName, string? Email, string? Phone, string? Specialization, decimal AgreedPayout,
         FacultyPayType PayType = FacultyPayType.Package, decimal HourlyRate = 0, bool Active = true,
-        IReadOnlyList<Guid>? SubjectIds = null);
+        IReadOnlyList<Guid>? SubjectIds = null, TeachingAccess? TeachingAccess = null);
     public sealed record PayoutRequest(Guid FacultyId, decimal Amount, string? Method, DateOnly? PaidOn, string? Notes);
     public sealed record SessionRequest(Guid FacultyId, DateOnly? TaughtOn, int Minutes, string? Topic, Guid? SubjectId = null);
     public sealed record VoidRequest(string? Reason);
@@ -91,7 +91,7 @@ public static class FacultyEndpoints
             .OrderBy(f => f.FullName)
             .Select(f => new
             {
-                f.Id, f.FullName, f.Email, f.Phone, f.Specialization, f.PayType, f.AgreedPayout, f.HourlyRate, f.Active,
+                f.Id, f.FullName, f.Email, f.Phone, f.Specialization, f.PayType, f.AgreedPayout, f.HourlyRate, f.Active, f.TeachingAccess,
                 Subjects = db.FacultySubjects.Where(l => l.FacultyId == f.Id)
                     .OrderBy(l => l.Subject.Name)
                     .Select(l => new { l.Subject.Id, l.Subject.Name, l.Subject.Code, l.Subject.Active })
@@ -117,6 +117,7 @@ public static class FacultyEndpoints
         if (!Validate.Name(request.FullName)) return "Enter the faculty member's name.";
         if (!Validate.OptionalEmail(request.Email)) return "Enter a valid email address, or leave it blank.";
         if (!Enum.IsDefined(request.PayType)) return "Choose how this faculty member is paid.";
+        if (request.TeachingAccess is { } t && !Enum.IsDefined(t)) return "Choose the teaching studio access.";
         if (request.PayType == FacultyPayType.Package && !Validate.AmountOrZero(request.AgreedPayout)) return "Enter a valid package amount.";
         if (request.PayType == FacultyPayType.Hourly && !Validate.Amount(request.HourlyRate)) return "Enter the hourly rate.";
         return null;
@@ -133,6 +134,8 @@ public static class FacultyEndpoints
         if (request.PayType == FacultyPayType.Package) faculty.AgreedPayout = request.AgreedPayout;
         else faculty.HourlyRate = request.HourlyRate;
         faculty.Active = request.Active;
+        // Left out of the request: the access stays as it was. New faculty start with no access.
+        if (request.TeachingAccess is { } access) faculty.TeachingAccess = access;
     }
 
     private static async Task<IResult> Create(

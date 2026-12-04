@@ -1,4 +1,4 @@
-import { SlideDeck, TeachingSlide, questionNumber } from './teaching-model';
+import { SlideDeck, TeachingSlide, pointsOf, slideLabel } from './teaching-model';
 
 /** Slide size in inches (PowerPoint's 16:9 "widescreen"). */
 const W = 13.333;
@@ -20,9 +20,20 @@ async function asDataUrl(url: string | null): Promise<string | null> {
   }
 }
 
+/** A picture's width and height, to fit it in a box without stretching. */
+function imageSize(data: string): Promise<{ w: number; h: number } | null> {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
+    img.onerror = () => resolve(null);
+    img.src = data;
+  });
+}
+
 /** How tall the question area is, by how much board space the solution needs. */
 function questionHeight(slide: TeachingSlide): number {
   if (slide.type === 'mcq') return 2.0;
+  if (slide.image) return 1.6;
   return slide.space === 'large' ? 1.6 : slide.space === 'small' ? 3.6 : 2.5;
 }
 
@@ -88,7 +99,17 @@ export async function downloadPptx(deck: SlideDeck, academy: { name: string; log
   cover.addText([deck.subject, deck.className].filter(Boolean).join('  ·  '), { x: 1, y: 4.8, w: 11, h: 0.5, fontFace: FONT, fontSize: 20, color: accent, bold: true });
   cover.addText('Powered by Ojas', { x: 1, y: H - 0.7, w: 5, h: 0.3, fontFace: FONT, fontSize: 10, color: dim });
 
-  deck.slides.forEach((s, i) => {
+  /** Puts a picture in a box, as large as fits without stretching. */
+  const picture = async (slide: ReturnType<typeof pptx.addSlide>, data: string, x: number, y: number, w: number, h: number) => {
+    const size = await imageSize(data);
+    if (!size || h < 0.4) return;
+    const scale = Math.min(w / size.w, h / size.h);
+    const iw = size.w * scale;
+    const ih = size.h * scale;
+    slide.addImage({ data, x: x + (w - iw) / 2, y: y + (h - ih) / 2, w: iw, h: ih });
+  };
+
+  for (const [i, s] of deck.slides.entries()) {
     const slide = pptx.addSlide();
     const page = i + 2;
     if (s.answer.trim()) slide.addNotes(s.answer);
@@ -99,16 +120,26 @@ export async function downloadPptx(deck: SlideDeck, academy: { name: string; log
       slide.addText(s.question, { x: 1, y: 2.4, w: W - 2, h: 2.2, fontFace: FONT, fontSize: 40, bold: true, color: fg, align: 'center', valign: 'middle', fit: 'shrink' });
       slide.addText(deck.subject, { x: 1, y: 4.6, w: W - 2, h: 0.5, fontFace: FONT, fontSize: 16, color: accent, align: 'center', bold: true });
       foot(slide, page);
-      return;
+      continue;
     }
     if (s.type === 'blank') {
-      header(slide, s.question.trim() ? s.question.trim().toUpperCase().slice(0, 30) : 'BOARD');
+      header(slide, slideLabel(deck, i));
       workArea(slide, 1.15);
       foot(slide, page);
-      return;
+      continue;
+    }
+    if (s.type === 'points') {
+      header(slide, slideLabel(deck, i));
+      const w = s.image ? (W - 1) / 2 - 0.15 : W - 1;
+      slide.addText(pointsOf(s.question).map(t => ({ text: t, options: { bullet: { indent: 18 }, breakLine: true } })), {
+        x: 0.5, y: 1.1, w, h: H - 1.95, fontFace: FONT, fontSize: 24, color: fg, valign: 'top', fit: 'shrink', paraSpaceAfter: 10,
+      });
+      if (s.image) await picture(slide, s.image, 0.5 + w + 0.3, 1.1, w, H - 1.95);
+      foot(slide, page);
+      continue;
     }
 
-    header(slide, `${deck.pattern} ${String(questionNumber(deck.slides, i)).padStart(2, '0')}`);
+    header(slide, slideLabel(deck, i));
     const qh = questionHeight(s);
     slide.addText(s.question, { x: 0.5, y: 1.1, w: W - 1, h: qh, fontFace: FONT, fontSize: 26, color: fg, valign: 'top', fit: 'shrink', paraSpaceAfter: 6 });
     let top = 1.1 + qh + 0.1;
@@ -125,9 +156,21 @@ export async function downloadPptx(deck: SlideDeck, academy: { name: string; log
       });
       top += Math.ceil(Math.min(options.length, 6) / 2) * 0.62 + 0.1;
     }
-    workArea(slide, top);
+    if (s.image) {
+      // The picture on the left, the board space on the right.
+      const h = H - 0.75 - top;
+      const w = (W - 1) / 2 - 0.15;
+      await picture(slide, s.image, 0.5, top, w, h);
+      if (h >= 0.6) {
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 0.5 + w + 0.3, y: top, w, h, rectRadius: 0.08, fill: { color: card }, line: { color: line, width: 1, dashType: 'dash' },
+        });
+      }
+    } else {
+      workArea(slide, top);
+    }
     foot(slide, page);
-  });
+  }
 
   const safe = deck.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'presentation';
   await pptx.writeFile({ fileName: `${safe}.pptx` });

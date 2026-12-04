@@ -21,6 +21,32 @@ public sealed class Subject : TenantEntity
     /// <summary>Optional short form, e.g. "PHY".</summary>
     public string Code { get; set; } = "";
     public bool Active { get; set; } = true;
+    /// <summary>How slides for this subject are laid out: one of <see cref="SlideFormats"/>.</summary>
+    public string SlideFormat { get; set; } = SlideFormats.Theory;
+    /// <summary>The academy's own extra instructions for this subject's slides, e.g. "End every chapter with 5 practice sums".</summary>
+    public string SlideGuide { get; set; } = "";
+    public const int MaxSlideGuideLength = 600;
+}
+
+/// <summary>Slide formats for subjects: what the AI and the built-in rules lean on when making slides.</summary>
+public static class SlideFormats
+{
+    /// <summary>Maths, Physics, Chemistry, Accounts: formulas, worked examples, derivations, practice problems.</summary>
+    public const string Numericals = "numericals";
+    /// <summary>Biology, Geography: labelled diagrams, key terms, short explanations, quick checks.</summary>
+    public const string Diagrams = "diagrams";
+    /// <summary>English, History, languages: key points, definitions, examples, passages, summaries.</summary>
+    public const string Theory = "theory";
+
+    public static readonly string[] All = [Numericals, Diagrams, Theory];
+
+    /// <summary>A sensible format from a subject's name, for new subjects and older ones.</summary>
+    public static string Guess(string subject) => subject.Trim().ToLowerInvariant() switch
+    {
+        var s when s.Contains("math") || s.Contains("phys") || s.Contains("chem") || s.Contains("account") || s.Contains("statistic") => Numericals,
+        var s when s.Contains("bio") || s.Contains("geog") || s.Contains("botany") || s.Contains("zoology") || s.Contains("science") => Diagrams,
+        _ => Theory
+    };
 }
 
 /// <summary>A subject taught in a course.</summary>
@@ -147,6 +173,8 @@ public sealed class Faculty : TenantEntity
     /// <summary>Rate for one hour of teaching. Used when <see cref="PayType"/> is Hourly; copied onto each session.</summary>
     public decimal HourlyRate { get; set; }
     public bool Active { get; set; } = true;
+    /// <summary>What this teacher may do in the teaching studio. No access until the academy gives it.</summary>
+    public TeachingAccess TeachingAccess { get; set; } = TeachingAccess.None;
 }
 
 /// <summary>Where a logged session stands. Only approved sessions count towards what a faculty member has earned.</summary>
@@ -444,8 +472,35 @@ public sealed class ExpenseProof : TenantEntity
 /// The slides are kept as JSON (see <see cref="Features.TeachingSlide"/>); each slide's answer is private to the teacher
 /// and goes into the PowerPoint's presenter notes, never onto the slide itself.
 /// </summary>
+/// <summary>A teacher's right in the teaching studio, set on their faculty record.</summary>
+public enum TeachingAccess
+{
+    /// <summary>No teaching studio at all.</summary>
+    None,
+    /// <summary>Opens and presents the slides shared with teachers, but cannot make or change any.</summary>
+    View,
+    /// <summary>Also makes slides, and edits and shares their own.</summary>
+    Create
+}
+
+/// <summary>Who can see a deck besides its maker and the academy's Super Admins and Admins.</summary>
+public enum DeckVisibility
+{
+    /// <summary>Only its maker (and Super Admins and Admins).</summary>
+    Draft,
+    /// <summary>Teachers with teaching studio access who teach the deck's subject: their reference for the chapter.</summary>
+    Teachers,
+    /// <summary>Those teachers, and the students of the deck's courses as study material.</summary>
+    Students
+}
+
 public sealed class TeachingDeck : TenantEntity
 {
+    /// <summary>The subject from the subject master; <see cref="Subject"/> keeps its name for display.</summary>
+    public Guid? SubjectId { get; set; }
+    /// <summary>The syllabus chapter the deck teaches, from one of its courses' syllabus.</summary>
+    public Guid? ChapterId { get; set; }
+    public DeckVisibility Visibility { get; set; } = DeckVisibility.Draft;
     /// <summary>The chapter name.</summary>
     public string Title { get; set; } = "";
     public string Subject { get; set; } = "";
