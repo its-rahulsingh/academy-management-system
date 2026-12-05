@@ -161,6 +161,16 @@ export interface TeachingStatus {
   canManage: boolean;
   maxFileMb: number;
   maxSlides: number;
+  /** Notes longer than this many characters go to the AI in parts. */
+  partChars: number;
+  /** PDFs longer than this many pages go to the AI in parts. */
+  pagesPerPart: number;
+}
+
+/** How many requests the AI gets for some notes: one when they fit, else one per part of text and of PDF pages. */
+export function aiParts(chars: number, pdfPages: number, photo: boolean, partChars: number, pagesPerPart: number): number {
+  if (chars <= partChars && pdfPages <= pagesPerPart) return 1;
+  return Math.ceil(chars / partChars) + Math.ceil(pdfPages / pagesPerPart) + (photo && pdfPages === 0 ? 1 : 0);
 }
 
 /** Credits left for this teacher: the academy's balance, or their own monthly limit if that is lower. */

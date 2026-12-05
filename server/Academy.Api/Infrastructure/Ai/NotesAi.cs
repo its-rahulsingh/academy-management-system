@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Anthropic;
 using Anthropic.Models.Messages;
@@ -7,7 +8,32 @@ using Academy.Api.Features;
 namespace Academy.Api.Infrastructure.Ai;
 
 /// <summary>A conversion the AI declined or could not finish; the message is shown to the teacher.</summary>
-public sealed class NotesAiException(string message) : Exception(message);
+public class NotesAiException(string message) : Exception(message);
+
+/// <summary>The answer ran out of room before every slide was written; the part is tried again in two halves.</summary>
+public sealed class PartTooLongException() : NotesAiException("The AI ran out of room before finishing these notes");
+
+/// <summary>
+/// One request's share of the notes. <see cref="Whole"/>: the notes fit one request. <see cref="FromPage"/> to
+/// <see cref="ToPage"/>: the PDF pages to convert (0 for all). <see cref="Opens"/> and <see cref="Closes"/>: the part
+/// holds the start or end of the chapter. <see cref="Before"/>: headings covered by earlier parts.
+/// <see cref="CachePdf"/>: the PDF is sent with more than one request, so it is cached.
+/// </summary>
+public sealed record NotesPart(
+    int Number, int Count, string Text, NotesFile? File, int FromPage, int ToPage, IReadOnlyList<string> Before,
+    bool Opens, bool Closes, bool Whole, bool CachePdf);
+
+/// <summary>Everything one request needs.</summary>
+public sealed record PartRequest(string Model, string Subject, string ClassName, string Chapter, string Format, string Guide, NotesPart Part);
+
+/// <summary>The slides one request made and the tokens it used.</summary>
+public sealed record PartAnswer(List<TeachingSlide> Slides, AiUsage Usage);
+
+/// <summary>
+/// A finished conversion: the slides, the tokens of every request that made slides, how many parts the notes were
+/// sent in, and a note for the teacher when some part was not made by the AI or slides were left out.
+/// </summary>
+public sealed record AiConversion(List<TeachingSlide> Slides, List<AiUsage> Usage, int Parts, string? Note);
 
 /// <summary>
 /// Turns chapter notes (text, a PDF or a photo) into classroom slides with Claude. Set up with the
@@ -18,14 +44,28 @@ public sealed class NotesAiException(string message) : Exception(message);
 public sealed class NotesAi
 {
     private readonly AnthropicClient? _client;
+    private readonly Func<PartRequest, CancellationToken, Task<PartAnswer>>? _send;
+    private readonly ILogger _logger;
 
-    public NotesAi(IConfiguration config)
+    public NotesAi(IConfiguration config, ILogger<NotesAi> logger)
     {
+        _logger = logger;
         var key = config["Anthropic:ApiKey"] ?? Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
-        if (!string.IsNullOrWhiteSpace(key)) _client = new AnthropicClient { ApiKey = key };
+        if (string.IsNullOrWhiteSpace(key)) return;
+        _client = new AnthropicClient { ApiKey = key };
+        _send = SendAsync;
     }
 
-    public bool Enabled => _client is not null;
+    private NotesAi(Func<PartRequest, CancellationToken, Task<PartAnswer>> send, ILogger logger)
+    {
+        _send = send;
+        _logger = logger;
+    }
+
+    /// <summary>A converter whose requests are answered by <paramref name="send"/> instead of Claude, for tests.</summary>
+    public static NotesAi WithSender(Func<PartRequest, CancellationToken, Task<PartAnswer>> send, ILogger logger) => new(send, logger);
+
+    public bool Enabled => _send is not null;
 
     private const string Instructions = """
         You turn a teacher's chapter notes into slides for teaching in a classroom, in the style used by Indian
@@ -47,7 +87,7 @@ public sealed class NotesAi
           (3 to 6 short lines, each starting with "• ", answer may be empty); "question" otherwise.
         - Follow the subject's format, given with the notes, and any instructions the academy added for the subject.
         - "space" is how much board space the solution needs: "small", "medium" or "large".
-        - At most 150 slides. Leave out page numbers, headers, footers and repeated text from scanned pages.
+        - At most 150 slides in all. Leave out page numbers, headers, footers and repeated text from scanned pages.
         """;
 
     /// <summary>How each subject format shapes the slides.</summary>
@@ -78,51 +118,264 @@ public sealed class NotesAi
             """
     };
 
-    /// <summary>Converts with the given model; also returns the tokens used, which the academy's credits are charged for.</summary>
-    public async Task<(List<TeachingSlide> Slides, AiUsage Usage)> ConvertAsync(
+    /// <summary>Requests sent to Claude at the same time for one conversion.</summary>
+    public const int Concurrency = 3;
+
+    /// <summary>
+    /// Converts with the given model. Notes longer than one request can answer are sent in parts
+    /// (<see cref="NotesSplitter"/>), up to <see cref="Concurrency"/> at a time, and the slides joined in order. A part
+    /// whose answer still runs out of room is halved and tried again; a part the AI cannot do is made by the built-in
+    /// rules (text) or reported (PDF pages), so one bad part does not lose the rest. Returns the tokens of the
+    /// requests that made slides, which the academy's credits are charged for. Throws when no part was made by the AI.
+    /// </summary>
+    public async Task<AiConversion> ConvertAsync(
         string model, string subject, string className, string chapter, string text, NotesFile? file, string format, string guide,
         CancellationToken ct)
     {
-        if (_client is null) throw new NotesAiException("The AI converter is not set up.");
+        if (_send is null) throw new NotesAiException("The AI converter is not set up.");
 
+        var parts = Plan(text, file);
+        var results = new PartResult[parts.Count];
+        using var gate = new SemaphoreSlim(Concurrency);
+        async Task Run(int i)
+        {
+            await gate.WaitAsync(ct);
+            try { results[i] = await RunPartAsync(new PartRequest(model, subject, className, chapter, format, guide, parts[i]), 0, ct); }
+            finally { gate.Release(); }
+        }
+
+        // A big PDF goes with every part: the first part caches it, so the others start after it to read the cache.
+        var first = parts.Count > 1 && parts[0].CachePdf ? 1 : 0;
+        if (first == 1) await Run(0);
+        await Task.WhenAll(Enumerable.Range(first, parts.Count - first).Select(Run));
+
+        var made = results.Sum(r => r.AiPieces);
+        var problems = results.SelectMany(r => r.Problems).ToList();
+        if (made == 0)
+            throw new NotesAiException(problems.FirstOrDefault()?.Whole ?? "The AI could not convert these notes, so the built-in rules made the slides.");
+
+        var slides = results.SelectMany(r => r.Slides).ToList();
+        var notes = problems.Select(p => p.InPart).ToList();
+        if (slides.Count > TeachingStudio.MaxSlides)
+        {
+            notes.Add($"Only the first {TeachingStudio.MaxSlides} of {slides.Count} slides were kept; make the rest of the chapter as a second presentation.");
+            slides = slides.Take(TeachingStudio.MaxSlides).ToList();
+        }
+        return new AiConversion(slides, results.SelectMany(r => r.Usage).ToList(), parts.Count, notes.Count > 0 ? string.Join(" ", notes) : null);
+    }
+
+    /// <summary>The requests for some notes: one when they fit, else the PDF's page ranges or the photo, then the text in parts.</summary>
+    public static List<NotesPart> Plan(string text, NotesFile? file)
+    {
+        var pages = file?.MediaType == "application/pdf" && file.Binary is { } pdf ? AiCatalog.PdfPages(pdf) : 0;
+        if (text.Length <= NotesSplitter.PartChars && pages <= NotesSplitter.PagesPerPart)
+            return [new NotesPart(1, 1, text, file, 0, 0, [], Opens: true, Closes: true, Whole: true, CachePdf: false)];
+
+        var pieces = new List<(string Text, NotesFile? File, int From, int To, bool Cache)>();
+        if (pages > 0)
+        {
+            var ranges = NotesSplitter.PageRanges(pages);
+            if (ranges.Count == 1) pieces.Add(("", file, 0, 0, false));
+            else pieces.AddRange(ranges.Select(r => ("", file, r.From, r.To, true)));
+        }
+        else if (file?.Binary is not null) pieces.Add(("", file, 0, 0, false));
+        pieces.AddRange(NotesSplitter.SplitText(text).Select(t => (t, (NotesFile?)null, 0, 0, false)));
+
+        var list = new List<NotesPart>();
+        var before = new List<string>();
+        for (var i = 0; i < pieces.Count; i++)
+        {
+            var (partText, partFile, from, to, cache) = pieces[i];
+            list.Add(new NotesPart(i + 1, pieces.Count, partText, partFile, from, to, before.ToList(),
+                Opens: i == 0, Closes: i == pieces.Count - 1, Whole: false, CachePdf: cache));
+            before.AddRange(NotesSplitter.Headings(partText));
+            if (from > 0) before.Add($"pages {from} to {to} of the PDF");
+        }
+        return list;
+    }
+
+    private async Task<PartResult> RunPartAsync(PartRequest request, int depth, CancellationToken ct)
+    {
+        var part = request.Part;
+        try
+        {
+            var answer = await _send!(request, ct);
+            return new PartResult(answer.Slides, [answer.Usage], [], 1);
+        }
+        catch (PartTooLongException) when (depth < 2 && Halves(part) is { } halves)
+        {
+            // The answer ran out of room: try again in smaller pieces, one after another so the second can read the
+            // first one's cached PDF.
+            var results = new List<PartResult>();
+            foreach (var half in halves) results.Add(await RunPartAsync(request with { Part = half }, depth + 1, ct));
+            return new PartResult(results.SelectMany(r => r.Slides).ToList(), results.SelectMany(r => r.Usage).ToList(),
+                results.SelectMany(r => r.Problems).ToList(), results.Sum(r => r.AiPieces));
+        }
+        catch (NotesAiException ex)
+        {
+            return Fallback(request, ex.Message);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "AI notes conversion failed for part {Part} of {Parts}", part.Number, part.Count);
+            return Fallback(request, "The AI converter could not be reached");
+        }
+    }
+
+    /// <summary>A part the AI could not do: the built-in rules make its slides, or for a PDF or photo it is reported.</summary>
+    private static PartResult Fallback(PartRequest request, string reason)
+    {
+        var part = request.Part;
+        var whole = reason.TrimEnd('.') + ", so the built-in rules made the slides.";
+        if (part.Text.Length == 0)
+        {
+            var what = part.FromPage > 0 ? $"Pages {part.FromPage} to {part.ToPage}" : "The attached file";
+            return new PartResult([], [], [new Problem(whole, $"{what} could not be converted ({Lower(reason)}); upload them again to add their slides.")], 0);
+        }
+        var label = part.Count > 1 ? $"Part {part.Number} of {part.Count}" : "Part of the notes";
+        var opening = NotesSplitter.Headings(part.Text, 1) is [var h] ? $" (from “{h}”)" : "";
+        return new PartResult(NotesRules.Convert(part.Text, request.Format), [],
+            [new Problem(whole, $"{label}{opening} was made by the built-in rules because {Lower(reason)}.")], 0);
+    }
+
+    private static string Lower(string reason)
+    {
+        var r = reason.TrimEnd('.');
+        return r.Length > 1 && char.IsUpper(r[0]) && !char.IsUpper(r[1]) ? char.ToLowerInvariant(r[0]) + r[1..] : r;
+    }
+
+    /// <summary>A part cut in two: text at a paragraph near the middle, PDF pages at the middle page.</summary>
+    private static List<NotesPart>? Halves(NotesPart part)
+    {
+        if (part.Text.Length >= 2_000)
+        {
+            var texts = NotesSplitter.SplitText(part.Text, part.Text.Length / 2 + 1);
+            if (texts.Count < 2) return null;
+            var before = part.Before.ToList();
+            var halves = new List<NotesPart>();
+            for (var i = 0; i < texts.Count; i++)
+            {
+                halves.Add(part with
+                {
+                    Text = texts[i], File = i == 0 ? part.File : null, Before = before.ToList(), Whole = false,
+                    Opens = part.Opens && i == 0, Closes = part.Closes && i == texts.Count - 1
+                });
+                before.AddRange(NotesSplitter.Headings(texts[i]));
+            }
+            return halves;
+        }
+        if (part.Text.Length == 0 && part.File?.MediaType == "application/pdf")
+        {
+            var (from, to) = part.FromPage > 0 ? (part.FromPage, part.ToPage) : (1, AiCatalog.PdfPages(part.File.Binary!));
+            if (to <= from) return null;
+            var mid = (from + to) / 2;
+            return
+            [
+                part with { FromPage = from, ToPage = mid, Whole = false, CachePdf = true, Closes = false },
+                part with
+                {
+                    FromPage = mid + 1, ToPage = to, Whole = false, CachePdf = true, Opens = false,
+                    Before = [.. part.Before, $"pages {from} to {mid} of the PDF"]
+                },
+            ];
+        }
+        return null;
+    }
+
+    /// <summary>One request to Claude, streamed so a long answer cannot time out.</summary>
+    private async Task<PartAnswer> SendAsync(PartRequest request, CancellationToken ct)
+    {
+        var part = request.Part;
         var content = new List<ContentBlockParam>();
-        if (file?.Binary is { } bytes)
+        if (part.File?.Binary is { } bytes)
         {
             var data = Convert.ToBase64String(bytes);
-            if (file.MediaType == "application/pdf")
-                content.Add(new DocumentBlockParam { Source = new Base64PdfSource { Data = data } });
+            if (part.File.MediaType == "application/pdf")
+            {
+                var document = new DocumentBlockParam { Source = new Base64PdfSource { Data = data } };
+                if (part.CachePdf) document = document with { CacheControl = new CacheControlEphemeral() };
+                content.Add(document);
+            }
             else
-                content.Add(new ImageBlockParam { Source = new Base64ImageSource { Data = data, MediaType = file.MediaType } });
+                content.Add(new ImageBlockParam { Source = new Base64ImageSource { Data = data, MediaType = part.File.MediaType } });
         }
-        content.Add(new TextBlockParam
-        {
-            Text = $"Subject: {subject}\nClass: {(className.Length > 0 ? className : "not given")}\nChapter: {chapter}\n\n"
-                   + FormatGuide(format) + "\n"
-                   + (guide.Trim().Length > 0 ? $"The academy's instructions for this subject:\n<academy_instructions>\n{guide.Trim()}\n</academy_instructions>\n\n" : "")
-                   + (text.Length > 0 ? $"Notes:\n<notes>\n{text}\n</notes>" : "The notes are in the attached file.")
-        });
+        content.Add(new TextBlockParam { Text = Prompt(request) });
 
-        var response = await _client.Messages.Create(new MessageCreateParams
+        var parameters = new MessageCreateParams
         {
-            Model = model,
+            Model = request.Model,
             MaxTokens = AiCatalog.MaxOutputTokens,
             System = Instructions,
             Messages = [new UserMessageParam { Content = content }],
             OutputConfig = new OutputConfig { Format = new JsonOutputFormat { Schema = Schema() } },
-        }, ct);
+        };
 
-        if (response.StopReason == "refusal")
-            throw new NotesAiException("The AI declined these notes, so the built-in rules made the slides.");
-        if (response.StopReason == "max_tokens")
-            throw new NotesAiException("These notes are too long to convert in one go. Split the chapter into two parts.");
+        var json = new StringBuilder();
+        string? stop = null;
+        long input = 0, output = 0, cacheWrite = 0, cacheRead = 0;
+        await foreach (var e in _client!.Messages.CreateStreaming(parameters, ct))
+        {
+            if (e.TryPickStart(out var start))
+            {
+                input = start.Message.Usage.InputTokens;
+                cacheWrite = start.Message.Usage.CacheCreationInputTokens ?? 0;
+                cacheRead = start.Message.Usage.CacheReadInputTokens ?? 0;
+            }
+            else if (e.TryPickContentBlockDelta(out var block) && block.Delta.TryPickText(out var piece))
+            {
+                json.Append(piece.Text);
+            }
+            else if (e.TryPickDelta(out var delta))
+            {
+                if (delta.Delta.StopReason is { } reason) stop = reason.Raw();
+                output = delta.Usage.OutputTokens;
+                if (delta.Usage.InputTokens is { } i) input = i;
+                if (delta.Usage.CacheCreationInputTokens is { } w) cacheWrite = w;
+                if (delta.Usage.CacheReadInputTokens is { } r) cacheRead = r;
+            }
+        }
 
-        var json = string.Concat(response.Content.Select(b => b.Value).OfType<TextBlock>().Select(t => t.Text));
+        if (stop == "refusal") throw new NotesAiException("The AI declined these notes");
+        if (stop == "max_tokens") throw new PartTooLongException();
         Result? result;
-        try { result = JsonSerializer.Deserialize<Result>(json, TeachingStudio.Json); }
-        catch (JsonException) { throw new NotesAiException("The AI's answer could not be read, so the built-in rules made the slides."); }
-        var slides = (result?.Slides ?? []).Select(TeachingStudio.Clean).Where(s => s.Question.Length > 0).Take(TeachingStudio.MaxSlides).ToList();
-        return (slides, new AiUsage(model, response.Usage.InputTokens, response.Usage.OutputTokens));
+        try { result = JsonSerializer.Deserialize<Result>(json.ToString(), TeachingStudio.Json); }
+        catch (JsonException) { throw new NotesAiException("The AI's answer could not be read"); }
+        var slides = (result?.Slides ?? []).Select(TeachingStudio.Clean).Where(s => s.Question.Length > 0).ToList();
+        return new PartAnswer(slides, new AiUsage(request.Model, input, output, cacheWrite, cacheRead));
     }
+
+    /// <summary>The text of one request: the chapter, the subject's format, the academy's instructions, where this part sits, and the notes.</summary>
+    public static string Prompt(PartRequest request)
+    {
+        var part = request.Part;
+        var text = new StringBuilder();
+        text.Append($"Subject: {request.Subject}\nClass: {(request.ClassName.Length > 0 ? request.ClassName : "not given")}\nChapter: {request.Chapter}\n\n");
+        text.Append(FormatGuide(request.Format)).Append('\n');
+        if (request.Guide.Trim().Length > 0)
+            text.Append($"The academy's instructions for this subject:\n<academy_instructions>\n{request.Guide.Trim()}\n</academy_instructions>\n\n");
+        if (!part.Whole)
+        {
+            text.Append("<part>\nThe chapter is too long for one answer, so it is converted in parts and the slides are joined in order. ");
+            text.Append(part.FromPage > 0
+                ? $"This request covers ONLY pages {part.FromPage} to {part.ToPage} of the attached PDF: make slides from those pages and ignore the others. "
+                : part.Text.Length > 0 ? "This request covers ONLY the notes below. " : "This request covers the attached file. ");
+            text.Append(part.Opens
+                ? "It is the start of the chapter: begin with the chapter's title slide. "
+                : "It continues the chapter: do not add a title slide for the whole chapter. ");
+            if (part.Before.Count > 0) text.Append($"Earlier parts covered: {string.Join("; ", part.Before.TakeLast(15))}. Do not repeat them. ");
+            text.Append(part.Closes
+                ? "It is the end of the chapter: end it as the format says."
+                : "More of the chapter follows: do not add a summary or closing slides.");
+            text.Append("\n</part>\n\n");
+        }
+        text.Append(part.Text.Length > 0 ? $"Notes:\n<notes>\n{part.Text}\n</notes>" : "The notes are in the attached file.");
+        return text.ToString();
+    }
+
+    private sealed record PartResult(List<TeachingSlide> Slides, List<AiUsage> Usage, List<Problem> Problems, int AiPieces);
+
+    /// <summary>Why a part was not made by the AI: the whole message when nothing was, and a line about the part otherwise.</summary>
+    private sealed record Problem(string Whole, string InPart);
 
     private sealed record Result(List<TeachingSlide> Slides);
 

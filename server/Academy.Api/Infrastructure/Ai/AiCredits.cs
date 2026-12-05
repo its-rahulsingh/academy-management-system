@@ -10,13 +10,23 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Academy.Api.Infrastructure.Ai;
 
-/// <summary>A choice of AI model teachers see. Prices are Anthropic's, in US dollars per million tokens.</summary>
+/// <summary>
+/// A choice of AI model teachers see. Prices are Anthropic's, in US dollars per million tokens; a cached read costs
+/// <see cref="CacheReadFactor"/> of the input price.
+/// </summary>
 public sealed record AiTier(
     string Key, string Label, string Blurb, string DefaultModel,
-    decimal InputUsd, decimal OutputUsd, decimal LongInputUsd, decimal LongOutputUsd);
+    decimal InputUsd, decimal OutputUsd, decimal LongInputUsd, decimal LongOutputUsd, decimal CacheReadFactor = 0.1m);
 
-/// <summary>Tokens a conversion read and wrote, as Claude reported them.</summary>
-public sealed record AiUsage(string Model, long InputTokens, long OutputTokens);
+/// <summary>
+/// Tokens one request read and wrote, as Claude reported them. <see cref="InputTokens"/> excludes the cached input:
+/// <see cref="CacheWriteTokens"/> were written to the cache (at 1.25× the input price) and <see cref="CacheReadTokens"/>
+/// read from it (at the tier's cache-read price).
+/// </summary>
+public sealed record AiUsage(string Model, long InputTokens, long OutputTokens, long CacheWriteTokens = 0, long CacheReadTokens = 0)
+{
+    public long AllInputTokens => InputTokens + CacheWriteTokens + CacheReadTokens;
+}
 
 /// <summary>
 /// The three AI models on offer and what they cost. 1 credit is ₹1 of real AI cost, at the dollar rate in
@@ -32,8 +42,8 @@ public sealed partial class AiCatalog(IConfiguration config)
     public static readonly AiTier[] Tiers =
     [
         new("quick", "Quick", "Fastest and cheapest. Good for neatly typed notes.", "claude-haiku-5-5", 0.10m, 0.50m, 0.50m, 2.50m),
-        new("balanced", "Balanced", "Good for most chapters, PDFs and photos.", "claude-sonnet-5-5", 2m, 10m, 2m, 10m),
-        new("best", "Best", "Most careful with hard maths, diagrams and messy scans.", "claude-opus-5-5", 4m, 20m, 4m, 20m),
+        new("balanced", "Balanced", "Good for most chapters, PDFs and photos.", "claude-sonnet-5-5", 2m, 10m, 2m, 10m, 0.05m),
+        new("best", "Best", "Most careful with hard maths, diagrams and messy scans.", "claude-opus-5-5", 4m, 20m, 4m, 20m, 0.05m),
     ];
 
     public static readonly string AllKeys = string.Join(",", Tiers.Select(t => t.Key));
@@ -58,6 +68,24 @@ public sealed partial class AiCatalog(IConfiguration config)
         return decimal.Round(usd, 6);
     }
 
+    /// <summary>
+    /// What the requests of one conversion cost together. Each request is priced on its own, because the long-prompt
+    /// price depends on the size of each prompt, not of the whole chapter.
+    /// </summary>
+    public decimal CostUsd(AiTier tier, IEnumerable<AiUsage> usages)
+    {
+        decimal usd = 0;
+        foreach (var u in usages)
+        {
+            var long_ = u.AllInputTokens > LongPromptTokens;
+            var input = long_ ? tier.LongInputUsd : tier.InputUsd;
+            var output = long_ ? tier.LongOutputUsd : tier.OutputUsd;
+            usd += (u.InputTokens * input + u.CacheWriteTokens * input * 1.25m + u.CacheReadTokens * input * tier.CacheReadFactor
+                    + u.OutputTokens * output) / 1_000_000m;
+        }
+        return decimal.Round(usd, 6);
+    }
+
     /// <summary>Credits for a cost, rounded up to the paisa so a conversion is never free.</summary>
     public decimal Credits(decimal costUsd) => Math.Max(0.01m, Math.Ceiling(costUsd * InrPerUsd * 100m) / 100m);
 
@@ -66,12 +94,20 @@ public sealed partial class AiCatalog(IConfiguration config)
     /// <summary>
     /// A fair guess at a conversion's tokens before it runs: the instructions, the notes (about 3 characters a token
     /// for English, fewer for Hindi), each PDF page read as text and picture, a photo, and slides about as long as the notes.
+    /// Long notes are sent in parts (<see cref="NotesSplitter"/>): each part repeats the instructions and may write up
+    /// to <see cref="MaxOutputTokens"/>. A big PDF is sent whole with every part and cached after the first, so later
+    /// parts read it at about a tenth of the price; the input given here counts those reads at that price.
     /// </summary>
     public static (long Input, long Output) EstimateTokens(int chars, int pdfPages, bool photo)
     {
         var notes = (long)Math.Ceiling(chars / 3.0);
-        var input = 1_500 + notes + pdfPages * 2_200L + (photo ? 1_600 : 0);
-        var output = Math.Min(MaxOutputTokens, 600 + notes * 7 / 10 + pdfPages * 700L + (photo ? 700 : 0));
+        var textParts = NotesSplitter.TextParts(chars);
+        var pdfParts = NotesSplitter.PdfParts(pdfPages);
+        var parts = Math.Max(1, chars <= NotesSplitter.PartChars && pdfPages <= NotesSplitter.PagesPerPart ? 1 : textParts + pdfParts + (photo ? 1 : 0));
+        var pdf = pdfPages * 2_200L;
+        var pdfInput = pdfParts <= 1 ? pdf : (long)Math.Ceiling(pdf * (1.25m + (pdfParts - 1) * 0.1m));
+        var input = 1_500L * parts + notes + pdfInput + (photo ? 1_600 : 0);
+        var output = Math.Min(MaxOutputTokens * parts, 600L * parts + notes * 7 / 10 + pdfPages * 700L + (photo ? 700 : 0));
         return (input, output);
     }
 
@@ -212,6 +248,10 @@ public sealed class AiCreditService(AcademyDbContext db, ICurrentUser user, Emai
 
     /// <summary>Closes the hold and charges what Claude actually used, taking the monthly credits first, then top-ups.</summary>
     public Task<decimal> ChargeAsync(Guid holdId, AiTier tier, AiUsage usage, AiCatalog catalog, CancellationToken ct) =>
+        ChargeAsync(holdId, tier, [usage], catalog, ct);
+
+    /// <summary>Charges a conversion made in several requests (long notes sent in parts) as one ledger line.</summary>
+    public Task<decimal> ChargeAsync(Guid holdId, AiTier tier, IReadOnlyList<AiUsage> usages, AiCatalog catalog, CancellationToken ct) =>
         db.InTransactionAsync(async () =>
         {
             var monthly = (await BalanceAsync(null, ct)).Monthly;
@@ -219,12 +259,13 @@ public sealed class AiCreditService(AcademyDbContext db, ICurrentUser user, Emai
             var hold = await db.AiCreditEntries.FirstAsync(e => e.Id == holdId, ct);
             hold.Open = false;
 
-            var cost = catalog.CostUsd(tier, usage.InputTokens, usage.OutputTokens);
+            var cost = catalog.CostUsd(tier, usages);
             var credits = catalog.Credits(cost);
             db.AiCreditEntries.Add(new AiCreditEntry
             {
-                TenantId = TenantId, Kind = AiCreditKind.Charge, Credits = credits, Tier = tier.Key, Model = usage.Model,
-                InputTokens = usage.InputTokens, OutputTokens = usage.OutputTokens, CostUsd = cost, Title = hold.Title, HoldId = holdId
+                TenantId = TenantId, Kind = AiCreditKind.Charge, Credits = credits, Tier = tier.Key, Model = usages[0].Model,
+                InputTokens = usages.Sum(u => u.AllInputTokens), OutputTokens = usages.Sum(u => u.OutputTokens), CostUsd = cost,
+                Title = hold.Title, HoldId = holdId
             });
 
             var rest = credits;

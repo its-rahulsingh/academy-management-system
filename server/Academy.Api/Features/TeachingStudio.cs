@@ -154,7 +154,9 @@ public static class TeachingStudio
             tiers = AiCatalog.Tiers.Select(t => new { t.Key, t.Label, t.Blurb, allowed = b.Tiers.Contains(t.Key), typical = Typical(catalog, t) }),
             canManage = CanManage(user),
             maxFileMb = MaxFileBytes / (1024 * 1024),
-            maxSlides = MaxSlides
+            maxSlides = MaxSlides,
+            partChars = NotesSplitter.PartChars,
+            pagesPerPart = NotesSplitter.PagesPerPart
         });
     }
 
@@ -382,6 +384,7 @@ public static class TeachingStudio
         List<TeachingSlide>? slides = null;
         var by = "Rules";
         decimal? charged = null;
+        var parts = 1;
         if (request.UseAi && ai.Enabled)
         {
             var balance = await credits.BalanceAsync(user.UserId, ct);
@@ -404,9 +407,12 @@ public static class TeachingStudio
                 UsageTracker.Tag(http, "Teaching studio (AI)");
                 try
                 {
-                    var (made, usage) = await ai.ConvertAsync(catalog.Model(tier), request.Subject!.Trim(), request.ClassName?.Trim() ?? "", request.Title!.Trim(), text, file, format, guide, ct);
-                    charged = await credits.ChargeAsync(hold.HoldId!.Value, tier, usage, catalog, CancellationToken.None);
-                    slides = made;
+                    var made = await ai.ConvertAsync(catalog.Model(tier), request.Subject!.Trim(), request.ClassName?.Trim() ?? "", request.Title!.Trim(), text, file, format, guide, ct);
+                    charged = await credits.ChargeAsync(hold.HoldId!.Value, tier, made.Usage, catalog, CancellationToken.None);
+                    slides = made.Slides;
+                    parts = made.Parts;
+                    // Some parts made by the rules, or slides left out: say so, though the AI made the rest.
+                    note = made.Note;
                     by = "AI";
                 }
                 catch (NotesAiException ex)
@@ -423,7 +429,7 @@ public static class TeachingStudio
                     // Nothing is charged when the AI did not make the slides.
                     if (charged is null) await credits.RefundAsync(hold.HoldId!.Value, "AI did not finish", CancellationToken.None);
                 }
-                if (note is not null) note += " No AI credits were used.";
+                if (note is not null && charged is null) note += " No AI credits were used.";
             }
         }
 
@@ -455,7 +461,7 @@ public static class TeachingStudio
         var courseId = request.CourseId ?? linkedChapter?.CourseId;
         if (courseId is { } co) db.TeachingDeckCourses.Add(new TeachingDeckCourse { DeckId = deck.Id, CourseId = co });
         await db.SaveChangesAsync(ct);
-        return Results.Ok(new { deck = await ShapeAsync(db, deck, user, true, ct), note, credits = charged is { } c ? Round(c) : (decimal?)null });
+        return Results.Ok(new { deck = await ShapeAsync(db, deck, user, true, ct), note, parts, credits = charged is { } c ? Round(c) : (decimal?)null });
     }
 
     /// <summary>
