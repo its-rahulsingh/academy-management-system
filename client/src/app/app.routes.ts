@@ -9,6 +9,8 @@ import { Permission } from './core/models';
 export const routes: Routes = [
   { path: '', pathMatch: 'full', canActivate: [guestOnly], loadComponent: () => import('./features/public/landing').then(m => m.LandingComponent) },
   { path: 'login', canActivate: [guestOnly], loadComponent: () => import('./features/public/auth-pages').then(m => m.LoginComponent) },
+  // An academy's own login link, for the Login button on its website: the code is filled in and locked.
+  { path: 'login/:code', canActivate: [guestOnly], loadComponent: () => import('./features/public/auth-pages').then(m => m.LoginComponent) },
   { path: 'forgot-password', loadComponent: () => import('./features/public/auth-pages').then(m => m.ForgotPasswordComponent) },
   { path: 'reset-password', loadComponent: () => import('./features/public/auth-pages').then(m => m.ResetPasswordComponent) },
   { path: 'locked', loadComponent: () => import('./features/public/auth-pages').then(m => m.LockedComponent) },

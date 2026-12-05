@@ -68,8 +68,9 @@ export const sessionInterceptor: HttpInterceptorFn = (request, next) => {
     catchError((error: HttpErrorResponse) => {
       const isAuthCall = request.url.startsWith('/api/auth/');
       if (error.status === 401 && !isAuthCall) {
+        const back = auth.loginUrl();
         auth.clear();
-        void router.navigateByUrl('/login');
+        void router.navigateByUrl(back);
       } else if (error.status === 402) {
         void auth.refresh().then(() => router.navigateByUrl(auth.homeUrl()));
       }

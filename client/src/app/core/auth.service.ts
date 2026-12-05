@@ -66,12 +66,21 @@ export class AuthService {
     return session;
   }
 
-  async logout(): Promise<void> {
+  /** Where to sign in again: an academy's own login link (/login/<code>) for its users, the general page for the owner. */
+  loginUrl(): string {
+    const code = this.tenant()?.code;
+    return code ? `/login/${encodeURIComponent(code)}` : '/login';
+  }
+
+  /** Signs out. Returns the login page to show next, worked out before the session is cleared. */
+  async logout(): Promise<string> {
+    const back = this.loginUrl();
     try {
       await firstValueFrom(this.http.post('/api/auth/logout', {}));
     } finally {
       this.session.set(ANONYMOUS);
     }
+    return back;
   }
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {

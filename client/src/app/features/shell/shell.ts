@@ -327,8 +327,8 @@ export class ShellComponent {
   }
 
   protected async signOut(): Promise<void> {
-    await this.auth.logout();
+    const back = await this.auth.logout();
     this.years.reset();
-    await this.router.navigateByUrl('/login');
+    await this.router.navigateByUrl(back);
   }
 }

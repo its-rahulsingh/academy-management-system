@@ -44,6 +44,22 @@ Free, shows the academy's own logo. **"Powered by Ojas"** appears in the app and
 receipts, report cards, emails and slides. Images are resized in the browser and stored in the database (Render's disk is not
 persistent); only PNG, JPEG and WebP are accepted, checked from the file's own bytes.
 
+### Buttons for the academy's own website
+
+**Academy profile → Buttons for your website** gives each academy two plain links, each with a copy button, ready
+button code (`<a … target="_blank" class="btn">`, so it takes the website's own button style) and a QR code:
+
+- **Login**: `/login/<code>` opens the sign-in page with the academy code filled in and locked, the academy's logo and
+  name shown, and a "Sign in to a different academy" link. An unknown code says the link is not valid. `/login` stays
+  the general page. Signing out, or a session ending, brings academy users back to their academy's link.
+- **Apply now**: `/apply/<code>`, the admission form.
+
+The code in these links is a public name, not a key: changing it only shows another academy's public login page.
+Every decision is made by the server: sign-in checks the email and password against that academy (rate-limited, with
+lockout), and the admission form only accepts applications while admissions are on, rate-limits each visitor, refuses
+duplicates, caps waiting applications at 1,000, drops bot submissions through a hidden field, and nothing becomes a
+student until the academy approves it. Academy codes cannot be changed after creation, so printed links keep working.
+
 ### Online admissions
 
 **Admissions** shows the academy's public form link (`/apply/<academy code>`) and a QR code to print or download.

@@ -185,7 +185,6 @@ export class PortalShellComponent {
 
   protected async signOut(): Promise<void> {
     this.yearService.reset();
-    await this.auth.logout();
-    await this.router.navigateByUrl('/login');
+    await this.router.navigateByUrl(await this.auth.logout());
   }
 }

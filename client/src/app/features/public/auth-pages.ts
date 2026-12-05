@@ -1,4 +1,4 @@
-import { Component, inject, input, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
@@ -31,30 +31,47 @@ const MIN_PASSWORD = 5;
             </div>
           </div>
         }
-        <h2>Welcome back</h2>
-        <p>Sign in with the details your academy administrator gave you.</p>
-        @if (error()) {
-          <div class="alert" role="alert">{{ error() }}</div>
+        @if (invalidLink()) {
+          <h2>This login link isn't valid</h2>
+          <p>No academy uses the code <b>{{ code() }}</b>. Check the link with your academy, or sign in with your academy code.</p>
+          <a class="primary wide" routerLink="/login">Go to sign in →</a>
+        } @else {
+          <h2>Welcome back</h2>
+          <p>Sign in with the details your academy administrator gave you.</p>
+          @if (error()) {
+            <div class="alert" role="alert">{{ error() }}</div>
+          }
+          <label for="code">Academy code</label>
+          <input id="code" name="code" [(ngModel)]="academyCode" (blur)="lookUpAcademy()" [readonly]="locked()" [class.locked]="locked()"
+            placeholder="e.g. brightminds" autocomplete="organization" autocapitalize="none" />
+          @if (locked()) {
+            <div class="helper"><a class="text-button" routerLink="/login">Sign in to a different academy</a></div>
+          } @else {
+            <div class="helper">Platform administrators leave this blank.</div>
+          }
+          <label for="email">Email address</label>
+          <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="name@academy.com" autocomplete="username" required />
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" [(ngModel)]="password" autocomplete="current-password" required />
+          <button type="submit" class="primary wide" [disabled]="busy()">{{ busy() ? 'Signing in…' : 'Sign in →' }}</button>
+          <div class="private-note"><a class="text-button" routerLink="/forgot-password" [queryParams]="locked() ? { academy: academyCode } : {}">Forgot your password?</a></div>
         }
-        <label for="code">Academy code</label>
-        <input id="code" name="code" [(ngModel)]="academyCode" (blur)="lookUpAcademy()" placeholder="e.g. brightminds" autocomplete="organization" autocapitalize="none" />
-        <div class="helper">Platform administrators leave this blank.</div>
-        <label for="email">Email address</label>
-        <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="name@academy.com" autocomplete="username" required />
-        <label for="password">Password</label>
-        <input id="password" name="password" type="password" [(ngModel)]="password" autocomplete="current-password" required />
-        <button type="submit" class="primary wide" [disabled]="busy()">{{ busy() ? 'Signing in…' : 'Sign in →' }}</button>
-        <div class="private-note"><a class="text-button" routerLink="/forgot-password">Forgot your password?</a></div>
       </form>
     </div>
   `,
 })
-export class LoginComponent {
+export class LoginComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly api = inject(Api);
 
-  protected academyCode = this.auth.rememberedAcademyCode();
+  /** From /login/:code, an academy's own login link: the code is filled in and cannot be changed here. */
+  readonly code = input<string>();
+  protected readonly locked = computed(() => !!this.code()?.trim());
+  /** The link names an academy that does not exist. */
+  protected readonly invalidLink = signal(false);
+
+  protected academyCode = '';
   protected email = '';
   protected password = '';
   protected readonly busy = signal(false);
@@ -63,7 +80,9 @@ export class LoginComponent {
   protected readonly academy = signal<PublicAcademy | null>(null);
   private lookedUp = '';
 
-  constructor() {
+  ngOnInit(): void {
+    // /login starts empty; only an academy's own link (/login/<code>) fills the code in.
+    this.academyCode = this.locked() ? this.code()!.trim().toLowerCase() : '';
     this.lookUpAcademy();
   }
 
@@ -77,8 +96,11 @@ export class LoginComponent {
     }
     this.api.get<PublicAcademy>(`public/academies/${encodeURIComponent(code)}`).subscribe({
       next: a => this.academy.set(this.lookedUp === code ? a : this.academy()),
-      // An unknown code is reported when signing in; here it just shows no academy.
-      error: () => this.academy.set(null),
+      // On the general page an unknown code is reported when signing in; on a link it means the link is wrong.
+      error: e => {
+        this.academy.set(null);
+        if (this.locked() && e?.status === 404) this.invalidLink.set(true);
+      },
     });
   }
 
@@ -122,14 +144,20 @@ export class LoginComponent {
           <input id="email" name="email" type="email" [(ngModel)]="email" required />
           <button type="submit" class="primary wide" [disabled]="busy()">{{ busy() ? 'Sending…' : 'Send reset link' }}</button>
         }
-        <div class="private-note"><a class="text-button" routerLink="/login">← Back to sign in</a></div>
+        <div class="private-note"><a class="text-button" [routerLink]="academy() ? '/login/' + academy() : '/login'">← Back to sign in</a></div>
       </form>
     </div>
   `,
 })
-export class ForgotPasswordComponent {
+export class ForgotPasswordComponent implements OnInit {
   private readonly api = inject(Api);
-  protected academyCode = inject(AuthService).rememberedAcademyCode();
+  /** ?academy= from an academy's login link, so the code stays filled in. */
+  readonly academy = input<string>();
+  protected academyCode = '';
+
+  ngOnInit(): void {
+    this.academyCode = this.academy()?.trim().toLowerCase() ?? '';
+  }
   protected email = '';
   protected readonly busy = signal(false);
   protected readonly sent = signal(false);
@@ -219,7 +247,6 @@ export class LockedComponent {
   private readonly router = inject(Router);
 
   protected async signOut(): Promise<void> {
-    await this.auth.logout();
-    await this.router.navigateByUrl('/login');
+    await this.router.navigateByUrl(await this.auth.logout());
   }
 }

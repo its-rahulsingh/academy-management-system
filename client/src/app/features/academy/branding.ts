@@ -1,4 +1,5 @@
 import { LocationSettingsComponent } from './location-settings';
+import { WebsiteButtonsComponent } from './website-buttons';
 import { Component, effect, inject, input, output, signal } from '@angular/core';
 import { Api, Notify, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
@@ -179,7 +180,7 @@ export class BrandingEditorComponent {
 /** The Super Admin's "Academy profile" page. */
 @Component({
   selector: 'app-branding-page',
-  imports: [BrandingEditorComponent, LocationSettingsComponent],
+  imports: [BrandingEditorComponent, LocationSettingsComponent, WebsiteButtonsComponent],
   template: `
     <div class="page-header">
       <div>
@@ -190,6 +191,9 @@ export class BrandingEditorComponent {
     </div>
     <section class="surface">
       <app-branding-editor endpoint="branding" (changed)="auth.refresh()" />
+    </section>
+    <section class="surface gap-top">
+      <app-website-buttons />
     </section>
     <section class="surface gap-top">
       <app-location-settings />
