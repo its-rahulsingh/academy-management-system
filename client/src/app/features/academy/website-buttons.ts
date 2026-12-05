@@ -66,14 +66,16 @@ export class WebsiteButtonsComponent {
   protected readonly code = computed(() => this.auth.tenant()?.code ?? '');
   /** Whether the admission form takes applications; null when this user cannot see the setting. */
   private readonly admissionsOpen = signal<boolean | null>(null);
+  /** The website's public address from the server, so links never carry another address the app happens to be open on. */
+  private readonly baseUrl = signal('');
   protected readonly qr = signal<Partial<Record<WebsiteButton['key'], string>>>({});
   protected readonly copied = signal('');
   protected readonly error = signal('');
 
   protected readonly buttons = computed<WebsiteButton[]>(() => {
     const code = encodeURIComponent(this.code());
-    if (!code) return [];
-    const origin = window.location.origin;
+    const origin = this.baseUrl();
+    if (!code || !origin) return [];
     return [
       {
         key: 'login', title: 'Login button', label: 'Login',
@@ -90,6 +92,10 @@ export class WebsiteButtonsComponent {
   });
 
   constructor() {
+    this.api.get<{ baseUrl: string }>('auth/site').subscribe({
+      next: s => this.baseUrl.set((s.baseUrl || window.location.origin).replace(/\/+$/, '')),
+      error: () => this.baseUrl.set(window.location.origin),
+    });
     if (this.auth.can(Permission.AdmissionsManage)) {
       this.api.get<AdmissionSettings>('admissions/settings').subscribe({ next: s => this.admissionsOpen.set(s.open) });
     }

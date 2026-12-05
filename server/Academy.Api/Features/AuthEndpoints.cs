@@ -44,6 +44,8 @@ public static class AuthEndpoints
         group.MapPost("/forgot-password", ForgotPassword).RequireRateLimiting(RateLimitPolicy);
         group.MapPost("/reset-password", ResetPassword).RequireRateLimiting(RateLimitPolicy);
         group.MapPost("/change-password", ChangePassword).RequireAuthorization();
+        // The website's address (App:PublicBaseUrl), so links made in the app point there even when it is opened on Render's address.
+        group.MapGet("/site", (IOptions<AppOptions> options, HttpContext http) => Results.Ok(new { baseUrl = PublicBaseUrl(options.Value, http) }));
     }
 
     private static async Task<IResult> GetSession(ClaimsPrincipal principal, AcademyDbContext db, TenantAccessService access, CancellationToken ct)

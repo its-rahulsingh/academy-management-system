@@ -226,6 +226,14 @@ public sealed class ScheduleAndAccessTests(AppFactory factory)
     }
 
     [Fact]
+    public async Task The_app_is_told_the_websites_address_for_the_links_it_makes()
+    {
+        // Without App:PublicBaseUrl it is the address the request came to; on Render it is the Cloudflare address.
+        var site = await factory.NewBrowser().GetJsonAsync("/api/auth/site");
+        Assert.Equal("http://localhost", site["baseUrl"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task Sign_in_keys_are_kept_in_the_database_so_a_restart_keeps_people_signed_in()
     {
         // Protecting anything creates the key ring in the database if this test run has none yet.
