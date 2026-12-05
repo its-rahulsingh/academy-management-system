@@ -36,7 +36,11 @@ public sealed class AppFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("BackgroundJobs:Enabled", "false");
         builder.UseSetting("RateLimiting:AuthPermitsPerMinute", "100000");
         builder.UseSetting("RateLimiting:PublicPermitsPerMinute", "100000");
+        // Calls without the proxy headers are unaffected; the website-proxy tests send this key.
+        builder.UseSetting("Proxy:SharedKey", ProxyKey);
     }
+
+    public const string ProxyKey = "test-website-proxy-key";
 
     public async Task InitializeAsync()
     {

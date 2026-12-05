@@ -71,6 +71,20 @@ public sealed class ScheduleRuleTests
         Assert.False(FrontendProxy.TryClientIp(Headers("a-long-shared-secret", "not an address"), key, out _));
         Assert.False(FrontendProxy.TryClientIp(new HeaderDictionary(), key, out _));
     }
+
+    [Theory]
+    [InlineData("ojas-web.pages.dev", true)]
+    [InlineData("localhost:5181", true)]
+    [InlineData("", false)]
+    [InlineData("a.com, b.com", false)]
+    [InlineData("evil.com/path", false)]
+    [InlineData("user@evil.com", false)]
+    public void Only_a_plain_website_address_is_taken_from_the_proxy(string value, bool ok)
+    {
+        var headers = new HeaderDictionary { ["X-Forwarded-Host"] = value };
+        Assert.Equal(ok, FrontendProxy.TryWebsiteHost(headers, out var host));
+        if (ok) Assert.Equal(value, host.Value);
+    }
 }
 
 /// <summary>The same rules end to end, against the database.</summary>
@@ -183,6 +197,32 @@ public sealed class ScheduleAndAccessTests(AppFactory factory)
         var emailed = await factory.WithDbAsync(db => db.EmailMessages.IgnoreQueryFilters()
             .CountAsync(m => m.TenantId == academy.Id && m.Subject == "Your class was not clocked out"));
         Assert.Equal(1, emailed);
+    }
+
+    [Fact]
+    public async Task Signing_in_through_the_website_proxy_passes_the_cross_site_check_only_with_the_secret()
+    {
+        async Task<HttpStatusCode> SignInAsync(bool withKey)
+        {
+            var browser = factory.NewBrowser();
+            var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login")
+            {
+                Content = JsonContent.Create(new { academyCode = (string?)null, email = AppFactory.OwnerEmail, password = AppFactory.Password }),
+            };
+            // What the Cloudflare function sends: the browser's Origin is the website, the Host is the server.
+            request.Headers.Add("Origin", "https://ojas-web.pages.dev");
+            request.Headers.Add("X-Forwarded-Host", "ojas-web.pages.dev");
+            if (withKey)
+            {
+                request.Headers.Add(FrontendProxy.KeyHeader, AppFactory.ProxyKey);
+                request.Headers.Add(FrontendProxy.ClientIpHeader, "203.0.113.9");
+            }
+            return (await browser.SendAsync(request)).StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.OK, await SignInAsync(withKey: true));
+        // Anyone else claiming to be the website is still treated as another site.
+        Assert.Equal(HttpStatusCode.Forbidden, await SignInAsync(withKey: false));
     }
 
     [Fact]
