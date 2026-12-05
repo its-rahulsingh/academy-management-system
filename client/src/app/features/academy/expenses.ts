@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { Api, FormState, Notify, PagedList, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { Expense, ExpenseSummary, PAYMENT_METHODS, Paged, Permission } from '../../core/models';
@@ -217,8 +217,17 @@ export class ExpensesComponent {
     this.api.get<Paged<Expense>>('expenses', { page, pageSize, search: this.search(), category: this.category(), from: this.from(), to: this.to() }),
   );
 
+  /** From the search box (?q=): the list starts filtered to that expense. */
+  readonly q = input<string>();
+
   constructor() {
-    this.reload();
+    effect(() => {
+      const q = this.q()?.trim() ?? '';
+      untracked(() => {
+        if (q) this.search.set(q);
+        this.reload();
+      });
+    });
   }
 
   protected can(permission: string): boolean {

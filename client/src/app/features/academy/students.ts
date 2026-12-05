@@ -1,5 +1,5 @@
-import { Component, effect, inject, input, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
 import { RecordHistoryComponent } from '../../shared/record-history';
 import { AcademicYearService } from '../../core/academic-year.service';
 import { Api, FormState, Notify, PagedList, errorMessage } from '../../core/api';
@@ -303,10 +303,13 @@ export class StudentsComponent {
   private readonly api = inject(Api);
   private readonly auth = inject(AuthService);
   private readonly notify = inject(Notify);
+  private readonly router = inject(Router);
   protected readonly years = inject(AcademicYearService);
 
   /** Set by the dashboard's "Add student" shortcut (?new=1). */
   readonly openNew = input<string>(undefined, { alias: 'new' });
+  /** A student picked in the search box (?open=<id>): their record opens straight away. */
+  readonly openId = input<string>(undefined, { alias: 'open' });
 
   protected readonly permission = Permission;
   protected readonly search = signal('');
@@ -345,6 +348,10 @@ export class StudentsComponent {
     this.api.get<Course[]>('courses').subscribe({ next: courses => this.courses.set(courses), error: e => this.pageError.set(errorMessage(e)) });
     effect(() => {
       if (this.openNew() && this.can(Permission.StudentsWrite) && !this.years.isClosed()) this.openForm();
+    });
+    effect(() => {
+      const id = this.openId();
+      if (id) untracked(() => this.openDetail(id));
     });
   }
 
@@ -416,6 +423,8 @@ export class StudentsComponent {
 
   protected closeDetail(): void {
     this.detail.set(null);
+    // Forget ?open= so picking the same student in the search box again opens them again.
+    if (this.openId()) void this.router.navigate([], { queryParams: { open: null }, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
   /** Reloads whatever is on screen after the ledger changed. */

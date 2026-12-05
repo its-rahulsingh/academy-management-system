@@ -5,6 +5,7 @@ import { Notify, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { Permission } from '../../core/models';
 import { UI, initials } from '../../shared/ui';
+import { SearchPage, UniversalSearchComponent } from '../../shared/universal-search';
 
 interface NavItem {
   label: string;
@@ -76,6 +77,34 @@ const ACADEMY_NAV: NavEntry[] = [
   },
 ];
 
+/** Other words people use for a page, so "fees" finds Payments. */
+const SEARCH_WORDS: Record<string, string> = {
+  '/app/dashboard': 'home overview summary',
+  '/app/students': 'pupils learners due balance pending',
+  '/app/admissions': 'applications enquiries apply form',
+  '/app/tests': 'exams marks results report cards',
+  '/app/lectures/timetable': 'schedule classes week',
+  '/app/lectures/syllabus': 'chapters topics portion',
+  '/app/teaching': 'slides presentation notes ai deck',
+  '/app/lectures': 'lectures classes today roll',
+  '/app/lectures/register': 'attendance roll register',
+  '/app/lectures/insights': 'attendance analysis absent',
+  '/app/lectures/leave': 'holidays absence',
+  '/app/faculty': 'teachers staff payouts salary',
+  '/app/attendance': 'qr clock in check in classes running',
+  '/app/payments': 'fees receipts collect collection',
+  '/app/expenses': 'bills spend spending costs',
+  '/app/reports': 'income profit summary export',
+  '/app/users': 'accounts logins staff roles',
+  '/app/academic-years': 'session year',
+  '/app/profile': 'branding logo tagline website buttons login link',
+  '/app/daily-report': 'activity day',
+  '/app/audit': 'activity log history changes',
+  '/app/billing': 'subscription plan pay invoice',
+  '/platform/academies': 'tenants clients',
+  '/platform/invoices': 'billing payments',
+};
+
 const BILLING_NAV: NavItem = { label: 'Subscription', icon: '◈', link: '/app/billing', permission: Permission.BillingManage };
 
 const PLATFORM_NAV: NavEntry[] = [
@@ -90,7 +119,7 @@ const PLATFORM_NAV: NavEntry[] = [
 /** Frame around every signed-in screen: navigation, account controls, notices. Used by academies and by the owner. */
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, UI],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, UI, UniversalSearchComponent],
   template: `
     <div class="shell">
       <aside class="sidebar no-print">
@@ -104,6 +133,9 @@ const PLATFORM_NAV: NavEntry[] = [
               <small>{{ auth.tenant()?.tagline }}</small>
             }
           </div>
+        </div>
+        <div class="side-search">
+          <app-universal-search [pages]="searchPages()" [endpoint]="searchEndpoint()" [placeholder]="searchPlaceholder()" />
         </div>
         <div class="sidebar-caption">{{ auth.isOwner() ? 'PLATFORM' : 'WORKSPACE' }}</div>
         <nav aria-label="Main">
@@ -144,6 +176,7 @@ const PLATFORM_NAV: NavEntry[] = [
       <main class="main">
         <header class="mobile-top no-print">
           <app-brand-mark [name]="auth.tenant()?.name ?? 'Ojas'" [logoUrl]="auth.tenant() ? (auth.tenant()?.logoUrl ?? null) : 'ojas-logo.svg'" /><strong>{{ auth.tenant()?.name ?? 'Ojas' }}</strong>
+          <app-universal-search variant="round" [pages]="searchPages()" [endpoint]="searchEndpoint()" [placeholder]="searchPlaceholder()" />
           <button type="button" (click)="signOut()">Sign out</button>
         </header>
         <div class="page">
@@ -260,6 +293,21 @@ export class ShellComponent {
       return [{ ...entry, children }];
     });
   });
+
+  /** Every page in the menu, plus a few actions, for the search box. */
+  protected readonly searchPages = computed<SearchPage[]>(() => {
+    const pages = this.nav().flatMap(entry => isGroup(entry)
+      ? entry.children.map(c => ({ label: c.label, link: c.link, section: entry.label, keywords: SEARCH_WORDS[c.link] }))
+      : [{ label: entry.label, link: entry.link, section: 'Page', keywords: SEARCH_WORDS[entry.link] }]);
+    if (this.auth.hasAccess() && this.auth.can(Permission.StudentsWrite)) {
+      pages.push({ label: 'Add student', link: '/app/students?new=1', section: 'Action', keywords: 'new admission enrol enroll' });
+    }
+    return pages;
+  });
+  protected readonly searchEndpoint = computed(() => this.auth.isOwner() ? 'platform/search' : this.auth.hasAccess() ? 'search' : '');
+  protected readonly searchPlaceholder = computed(() => this.auth.isOwner()
+    ? 'Search academies, pages…'
+    : this.auth.can(Permission.StudentsRead) ? 'Search students, payments, pages…' : 'Search pages and records…');
 
   protected asGroup(entry: NavEntry): NavGroup | null {
     return isGroup(entry) ? entry : null;

@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import QRCode from 'qrcode';
 import { AcademicYearService } from '../../core/academic-year.service';
 import { Api, FormState, Notify, errorMessage } from '../../core/api';
@@ -141,6 +141,7 @@ export class AdmissionsComponent {
   protected readonly settings = signal<AdmissionSettings | null>(null);
   protected readonly queue = signal<AdmissionQueue | null>(null);
   protected readonly status = signal<AdmissionStatus>('Pending');
+  readonly statusParam = input<string>(undefined, { alias: 'status' });
   protected readonly page = signal(1);
   protected readonly error = signal('');
   protected readonly qr = signal('');
@@ -172,7 +173,11 @@ export class AdmissionsComponent {
       error: e => this.error.set(errorMessage(e)),
     });
     this.api.get<Course[]>('courses').subscribe({ next: c => this.courses.set(c), error: e => this.error.set(errorMessage(e)) });
-    this.load();
+    // An application picked in the search box opens on its own tab (?status=Approved).
+    effect(() => {
+      const tab = TABS.find(t => t === this.statusParam()) ?? 'Pending';
+      untracked(() => this.show(tab));
+    });
   }
 
   protected load(page = this.page()): void {

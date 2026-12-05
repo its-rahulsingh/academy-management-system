@@ -177,6 +177,7 @@ public static class Startup
 
         app.MapAuthEndpoints();
         app.MapPlatformEndpoints();
+        app.MapPlatformSearchEndpoints();
         app.MapPlatformAnalyticsEndpoints();
         app.MapPlatformBrandingEndpoints();
         app.MapEmailAdminEndpoints();
@@ -212,6 +213,7 @@ public static class Startup
         academy.MapLectureEndpoints();
         academy.MapClassPlanningEndpoints();
         academy.MapLectureReportEndpoints();
+        academy.MapSearchEndpoints();
 
         // Single-page app: any other GET returns index.html so the browser router can handle the path.
         app.MapFallback(async context =>

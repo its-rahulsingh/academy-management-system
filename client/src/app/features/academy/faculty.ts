@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { Api, FormState, Notify, PagedList, apiUrl, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { Faculty, FacultyAttendance, FacultyPayType, FacultySession, PAYMENT_METHODS, Paged, Payout, Permission, SubjectRef } from '../../core/models';
@@ -80,11 +80,17 @@ function sessionPay(minutes: number, hourlyRate: number): number {
       <article class="stat pink"><div class="stat-top">OWED</div><div class="stat-value">{{ earned() - paid() | money }}</div></article>
     </div>
 
+    @if (filter(); as f) {
+      <div class="alert info no-print" role="status">
+        <span>Showing faculty matching “{{ f }}”.</span>
+        <button type="button" class="text-button" (click)="filter.set('')">Show all faculty</button>
+      </div>
+    }
     <div class="surface table-scroll">
       <table>
         <thead><tr><th>FACULTY</th><th>PAY</th><th>EARNED</th><th>PAID</th><th>OWED</th><th>STATUS</th><th></th></tr></thead>
         <tbody>
-          @for (f of faculty(); track f.id) {
+          @for (f of shownFaculty(); track f.id) {
             <tr [class.dimmed]="!f.active">
               <td>
                 <strong>{{ f.fullName }}</strong>
@@ -422,8 +428,17 @@ export class FacultyComponent {
   protected readonly voidSessionTarget = signal<FacultySession | null>(null);
   protected readonly voiding = new FormState();
 
+  /** From the search box (?q=<name>): the table shows that faculty member first of all. */
+  readonly q = input<string>();
+  protected readonly filter = signal('');
+  protected readonly shownFaculty = computed(() => {
+    const text = this.filter().trim().toLowerCase();
+    return text ? this.faculty().filter(f => f.fullName.toLowerCase().includes(text)) : this.faculty();
+  });
+
   constructor() {
     this.load();
+    effect(() => this.filter.set(this.q()?.trim() ?? ''));
   }
 
   protected can(permission: string): boolean {

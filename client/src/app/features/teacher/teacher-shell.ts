@@ -4,6 +4,7 @@ import { Api, Notify, errorMessage } from '../../core/api';
 import { PortalYear, PortalYearService } from '../../core/portal-year';
 import { AuthService } from '../../core/auth.service';
 import { UI } from '../../shared/ui';
+import { SearchPage, UniversalSearchComponent } from '../../shared/universal-search';
 
 /** Tells the portal pages to fetch their data again (the refresh button in the top bar). */
 export const portalRefresh = signal(0);
@@ -27,7 +28,7 @@ const PORTAL_NAV = {
  */
 @Component({
   selector: 'app-portal-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, UI],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, UI, UniversalSearchComponent],
   template: `
     <div class="teacher">
       <header class="teacher-top no-print">
@@ -51,6 +52,8 @@ const PORTAL_NAV = {
           @for (item of links(); track item.link) {
             <a [routerLink]="item.link" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: item.exact }"><span aria-hidden="true">{{ item.icon }}</span> {{ item.label }}</a>
           }
+          <app-universal-search variant="round" [pages]="searchPages()" [endpoint]="nav() === 'teacher' ? 'search' : ''"
+            [placeholder]="nav() === 'teacher' ? 'Search your slides and pages…' : 'Search pages…'" />
           <button type="button" class="round" (click)="refresh()" title="Refresh" aria-label="Refresh">⟳</button>
           <button type="button" class="round" (click)="menuOpen.set(!menuOpen())" title="Account" aria-label="Account" [attr.aria-expanded]="menuOpen()">⚙</button>
           @if (menuOpen()) {
@@ -103,6 +106,7 @@ export class PortalShellComponent {
   private readonly studio = signal<string | null>(null);
   protected readonly links = computed(() =>
     PORTAL_NAV[this.nav()].filter(l => l.link !== '/teacher/teaching' || (this.studio() !== null && this.studio() !== 'None')));
+  protected readonly searchPages = computed<SearchPage[]>(() => this.links().map(l => ({ label: l.label, link: l.link, section: 'Page' })));
   protected readonly auth = inject(AuthService);
   private readonly api = inject(Api);
   protected readonly yearService = inject(PortalYearService);
