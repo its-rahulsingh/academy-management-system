@@ -207,7 +207,7 @@ function shiftDays(date: string, days: number): string {
         }
       </section>
     } @else if (!error()) {
-      <p class="helper">Loading…</p>
+      <app-skeleton kind="page" />
     }
 
     @if (history(); as h) {

@@ -226,14 +226,15 @@ public sealed class BillingService(
 
 public sealed class BillingCycleService(IServiceScopeFactory scopes, ILogger<BillingCycleService> logger) : BackgroundService
 {
-    private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
-
-    /// <summary>Runs a minute after start-up, then on the hour, together with the other jobs' quarter-hour checks.</summary>
+    /// <summary>
+    /// Runs at the scheduled times (<see cref="QuietSchedule.RunHours"/>). A subscription that lapses in between does
+    /// not wait for a run: the access check moves it to the Free plan on the academy's next request.
+    /// </summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
-        do
+        while (!stoppingToken.IsCancellationRequested)
         {
+            await Task.Delay(QuietSchedule.UntilNextRun(DateTime.UtcNow), stoppingToken);
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
@@ -246,7 +247,6 @@ public sealed class BillingCycleService(IServiceScopeFactory scopes, ILogger<Bil
             {
                 logger.LogError(ex, "Billing cycle failed");
             }
-            await Task.Delay(QuietSchedule.UntilNext(Interval, DateTime.UtcNow), stoppingToken);
-        } while (!stoppingToken.IsCancellationRequested);
+        }
     }
 }

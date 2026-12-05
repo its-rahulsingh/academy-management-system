@@ -43,7 +43,7 @@ import { UI } from '../../shared/ui';
           }
         </div>
       } @empty {
-        <p class="empty">No class is running at the moment.</p>
+        <p class="empty"><app-empty>No class is running at the moment.</app-empty></p>
       }
       @if (needsEnd().length) {
         <h3 class="section-title">Not clocked out — needs an end time</h3>
@@ -113,12 +113,12 @@ export class LiveClassesComponent {
   constructor() {
     this.load();
     // New clock-ins and clock-outs show up without reloading the page.
-    const timer = setInterval(() => this.load(), 15000);
+    const timer = setInterval(() => this.load(true), 15000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
   }
 
-  load(): void {
-    this.api.get<LiveClasses>('attendance/live').subscribe({
+  load(background = false): void {
+    this.api.get<LiveClasses>('attendance/live', {}, background).subscribe({
       next: live => {
         this.ticker.sync(live.serverNowUtc);
         this.error.set('');

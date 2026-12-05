@@ -11,6 +11,9 @@ export class AuthService {
   private readonly http = inject(HttpClient);
 
   readonly session = signal<Session>(ANONYMOUS);
+  /** True once the first session check has answered; until then `session` is a guess (anonymous). */
+  readonly known = signal(false);
+  private first?: Promise<Session>;
   readonly user = computed(() => this.session().user);
   readonly tenant = computed(() => this.session().tenant);
   readonly access = computed(() => this.session().access);
@@ -36,12 +39,21 @@ export class AuthService {
     return this.can('billing.manage') ? '/app/billing' : '/locked';
   }
 
+  /**
+   * The first session check, started once. The app does not wait for it to start: public pages show straight away,
+   * and only the guards of signed-in pages wait for the answer.
+   */
+  ready(): Promise<Session> {
+    return (this.first ??= this.refresh());
+  }
+
   async refresh(): Promise<Session> {
     try {
       this.session.set(await firstValueFrom(this.http.get<Session>('/api/auth/session')));
     } catch {
       this.session.set(ANONYMOUS);
     }
+    this.known.set(true);
     return this.session();
   }
 

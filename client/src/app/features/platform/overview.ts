@@ -75,6 +75,8 @@ import { UI } from '../../shared/ui';
           <a class="secondary" routerLink="/platform/plans">Manage plans</a>
         </div>
       </section>
+    } @else if (!error()) {
+      <app-skeleton kind="page" />
     }
   `,
 })

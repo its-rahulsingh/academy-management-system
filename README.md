@@ -4,7 +4,7 @@ Multi-tenant finance management for academies, sold on subscription.
 
 - **You (platform owner)** create academies, choose their plan, and issue each one a Super Admin login.
 - **Each academy** signs in with its own academy code, manages its own staff logins, and sees only its own data.
-- **Free, Basic and Pro plans**: new academies start on the Free plan (25 students, 2 faculty, 1 login, 50 emailed receipts a month) with no trial and upgrade when they need more. The owner edits limits and creates plans on the Plans page. A paid plan that is not renewed falls back to Free instead of locking the academy out; limits never delete anything. The website's price list, its "paid plans from" line and the price answers in its FAQ are read from these plans (`GET /api/public/plans`): a plan appears when it is active and marked *Show on the website's price list*, one can be marked *Most popular*, and a plan coded `<code>-yearly` shows as the yearly price of `<code>`.
+- **Free, Basic and Pro plans**: new academies start on the Free plan (25 students, 2 faculty, 1 login, 50 emailed receipts a month) with no trial and upgrade when they need more. The owner edits limits and creates plans on the Plans page. A paid plan that is not renewed falls back to Free instead of locking the academy out: a trial on the day after it ends, a paid plan when its grace period ends. The move happens on the academy's next request (the billing job is only a backup), so the academy never sees a locked screen; suspended academies and cancelled subscriptions stay locked, and so does everyone if no Free plan is active. Limits never delete anything. The website's price list, its "paid plans from" line and the price answers in its FAQ are read from these plans (`GET /api/public/plans`): a plan appears when it is active and marked *Show on the website's price list*, one can be marked *Most popular*, and a plan coded `<code>-yearly` shows as the yearly price of `<code>`.
 
 Stack: Angular 21 · ASP.NET Core 10 · PostgreSQL · one Docker container (Render).
 
@@ -232,6 +232,20 @@ Opus 5.5); `Teaching__Models__quick|balanced|best` swaps the model behind a choi
 if the AI fails, built-in rules convert notes written the usual way (numbered lines, "Q1", "Example", options a–d,
 "Ans:" / "Solution:"); PDFs and photos then need AI.
 
+**Long notes go in parts.** One AI answer can hold about 16,000 tokens, roughly 40 to 60 slides. Longer notes are sent
+in parts, up to three at once, and the slides are joined in order:
+- Text is cut into parts of up to 15,000 characters, between paragraphs and preferably at a heading.
+- A PDF is cut into ranges of 15 pages. The whole file goes with each part and is cached after the first part, so the
+  later parts read it at a fraction of the price.
+- Each part is told where it sits in the chapter and what the earlier parts covered. Only the first part makes the
+  title slide, and only the last part makes the summary.
+- A part whose answer still runs out of room is cut in half and tried again (at most twice).
+- A part the AI cannot do is made by the built-in rules, or for PDF pages reported as missing, and the AI keeps the
+  rest of the slides.
+- The credits charged are what the successful parts used, priced request by request. The estimate before converting
+  counts every part, and the studio says how many parts the notes need.
+- Requests are streamed, so a long answer does not time out.
+
 **Who may use the studio.** Each faculty record has a **Teaching studio** setting, and it is **No access** for every
 teacher until an admin changes it (teachers who existed before this setting also start with no access):
 - *No access*: the studio is hidden from their portal and its pages answer 403.
@@ -429,6 +443,36 @@ Each run creates and drops its own database on that server.
 `Dockerfile` and `render.yaml` build one container serving the API and the Angular app. Set the variables from
 `.env.example` in Render → Environment. Migrations run at startup; **back up the database before deploying an upgrade**.
 
+**Staying signed in.** The keys that sign sign-in cookies are kept in the database (`sign_in_keys`), so a restart or
+deploy no longer signs everyone out. A sign-in lasts 8 hours, renewed while the user is active, and ends when the
+browser is closed.
+
+**Background jobs** run eight times a day, at 9 and 11 in the morning and 1, 3, 5, 7, 9 and 11 at night, Indian time:
+the billing cycle, forgotten clock-outs, and retries of emails that failed. Nothing waits on them: new emails go out
+within seconds, an academy whose plan lapsed moves to Free on its next request, and clocking in closes the teacher's own
+class left running from an earlier day. Between runs a quiet academy makes no database queries, so the database can sleep.
+
+### Website on Cloudflare Pages (optional)
+
+On Render's free plan the server sleeps after 15 minutes without visitors and takes up to a minute to wake. The website
+itself (the landing page and the app's screens) can be served by Cloudflare Pages instead, so it opens at once; only the
+data still comes from Render. A small function (`client/functions/api/[[path]].js`) passes every `/api` call on to
+Render, so the website and the API keep one address and sign-in cookies work as before.
+
+1. Cloudflare dashboard → Workers & Pages → Create → Pages → connect this GitHub repository.
+2. Build settings: root directory `client`, build command `npm ci && npm run build:pages`, output directory
+   `dist/academy-web/browser`. Environment variable `NODE_VERSION` = `22`.
+3. Settings → Variables and Secrets, for Production:
+   - `API_ORIGIN` = the Render address, e.g. `https://ojas-xxxx.onrender.com` (no trailing slash).
+   - `PROXY_SHARED_KEY` = a long random secret (as a Secret).
+4. In Render → Environment add `Proxy__SharedKey` with the same secret, and set `App__PublicBaseUrl` to the Pages
+   address (or your own domain), so emailed links point at the fast website. Without the shared key every visitor looks
+   like Cloudflare to the server, and sign-in rate limits would be shared by everyone.
+5. Optional: Pages → Custom domains, to serve it on your own domain.
+
+The Render address keeps working too. While the server wakes up, screens show their placeholders and a short
+"Taking longer than usual…" note.
+
 Upgrading a database from the earlier single-academy version: existing data is moved into one academy with code
 `default`, and its Admin users become Super Admins. Sign in as owner and assign that academy a plan to give it access.
 
@@ -436,5 +480,5 @@ Upgrading a database from the earlier single-academy version: existing data is m
 
 - Session and subscription checks are cached per server for 30 seconds, so a suspension or disabled user can take up to 30 seconds to apply on another server instance.
 - Razorpay and SMTP code paths are covered by unit tests for signatures only; they have not been exercised against live accounts.
-- Render's free plan sleeps when idle and is not suitable for paying customers.
+- Render's free plan sleeps when idle and is not suitable for paying customers. An uptime check calling `/api/health` keeps it awake; that check does not touch the database.
 - GST on subscription invoices is not calculated.

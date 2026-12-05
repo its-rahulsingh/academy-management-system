@@ -42,6 +42,8 @@ import { ExpenseProofsComponent } from './expense-proofs';
         <article class="stat white"><div class="stat-top">ENTRIES</div><div class="stat-value">{{ s.count }}</div></article>
         <article class="stat white"><div class="stat-top">TOP CATEGORY</div><div class="stat-value small-value">{{ s.topCategory ?? '—' }}</div></article>
       </div>
+    } @else {
+      <app-skeleton kind="cards" />
     }
 
     <div class="filter-bar">
@@ -59,7 +61,7 @@ import { ExpenseProofsComponent } from './expense-proofs';
     <div class="surface table-scroll">
       <table>
         <thead><tr><th>TITLE</th><th>CATEGORY</th><th>DATE</th><th>METHOD</th><th>AMOUNT</th><th>PROOF</th><th>STATUS</th><th></th></tr></thead>
-        <tbody>
+        <tbody [class.reloading]="list.loading()">
           @for (e of list.items(); track e.id) {
             <tr [class.dimmed]="e.status === 'Voided'">
               <td><strong>{{ e.title }}</strong><small>{{ e.status === 'Voided' ? 'Voided: ' + e.voidReason : e.notes }}</small></td>
@@ -87,7 +89,7 @@ import { ExpenseProofsComponent } from './expense-proofs';
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="8" class="empty">{{ list.loading() ? 'Loading…' : 'No expenses found.' }}</td></tr>
+            <tr><td colspan="8" class="empty"><app-empty [loading]="list.loading()">No expenses found.</app-empty></td></tr>
           }
         </tbody>
       </table>

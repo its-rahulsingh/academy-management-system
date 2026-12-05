@@ -52,7 +52,7 @@ import { ActivityDashboardComponent } from './activity-dashboard';
       <div class="surface table-scroll">
         <table>
           <thead><tr><th>WHEN</th><th>WHO</th><th>ACTION</th><th>RECORD</th><th>DETAILS</th></tr></thead>
-          <tbody>
+          <tbody [class.reloading]="list.loading()">
             @for (entry of list.items(); track entry.id) {
               <tr>
                 <td>{{ time(entry.createdAtUtc) }}</td>
@@ -72,7 +72,7 @@ import { ActivityDashboardComponent } from './activity-dashboard';
                 </td>
               </tr>
             } @empty {
-              <tr><td colspan="5" class="empty">{{ list.loading() ? 'Loading…' : 'Nothing recorded yet.' }}</td></tr>
+              <tr><td colspan="5" class="empty"><app-empty [loading]="list.loading()">Nothing recorded yet.</app-empty></td></tr>
             }
           </tbody>
         </table>

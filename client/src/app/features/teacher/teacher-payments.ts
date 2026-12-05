@@ -153,6 +153,8 @@ type Tab = 'unpaid' | 'paid' | 'payouts' | 'rates';
         }
       </section>
       }
+    } @else if (!error()) {
+      <app-skeleton kind="page" />
     }
   `,
 })

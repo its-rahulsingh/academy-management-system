@@ -128,7 +128,7 @@ function sessionPay(minutes: number, hourlyRate: number): number {
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="7" class="empty">No faculty added yet.</td></tr>
+            <tr><td colspan="7" class="empty"><app-empty>No faculty added yet.</app-empty></td></tr>
           }
         </tbody>
       </table>

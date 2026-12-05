@@ -63,6 +63,8 @@ import { UI } from '../../shared/ui';
       } @empty {
         @if (p.courseId) { <div class="surface empty">This course has no subjects yet. Link subjects to it on the Courses page, or add chapters for any subject.</div> }
       }
+    } @else if (!error()) {
+      <app-skeleton kind="page" />
     }
 
     @if (form.open()) {

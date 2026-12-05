@@ -140,6 +140,8 @@ const EXPORTS = [
           }
         </div>
       </section>
+    } @else if (!error()) {
+      <app-skeleton kind="page" />
     }
   `,
 })

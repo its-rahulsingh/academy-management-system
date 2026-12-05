@@ -28,6 +28,7 @@ public sealed partial class AcademyDbContext(DbContextOptions<AcademyDbContext> 
     // Identity
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
+    public DbSet<Infrastructure.Auth.SignInKey> SignInKeys => Set<Infrastructure.Auth.SignInKey>();
 
     // Academy
     public DbSet<AcademicYear> AcademicYears => Set<AcademicYear>();

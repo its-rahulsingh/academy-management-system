@@ -232,8 +232,8 @@ public sealed class EmailDispatchService(IServiceScopeFactory scopes, ILogger<Em
     private const int MaxAttempts = 5;
     public const string NotConfiguredError = "Not delivered: email is not configured, so the message was only written to the server log.";
     /// <summary>
-    /// Sends the queue once at start-up (mail queued while the server slept), then whenever new mail is saved, and
-    /// otherwise only on the quarter hour (for retries), so an idle academy does not keep the database awake.
+    /// Sends the queue once at start-up (mail queued before a restart), then whenever new mail is saved, and
+    /// otherwise only at the scheduled times (for retries), so an idle academy does not keep the database awake.
     /// </summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -255,7 +255,7 @@ public sealed class EmailDispatchService(IServiceScopeFactory scopes, ILogger<Em
             {
                 logger.LogError(ex, "Email dispatch failed");
             }
-            woken = await EmailWakeUp.WaitAsync(QuietSchedule.UntilNext(QuietSchedule.Slot, DateTime.UtcNow), stoppingToken);
+            woken = await EmailWakeUp.WaitAsync(QuietSchedule.UntilNextRun(DateTime.UtcNow), stoppingToken);
         }
     }
 

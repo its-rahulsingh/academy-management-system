@@ -54,7 +54,7 @@ import { SubjectPickerComponent } from './subjects';
           </div>
         </article>
       } @empty {
-        <div class="surface empty">No courses yet. Add a course before enrolling students.</div>
+        <div class="surface empty"><app-empty>No courses yet. Add a course before enrolling students.</app-empty></div>
       }
     </div>
 

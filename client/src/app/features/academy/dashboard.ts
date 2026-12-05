@@ -115,7 +115,7 @@ import { LiveClassesComponent } from './live-classes';
         </section>
       }
     } @else if (!error()) {
-      <div class="empty">Loading…</div>
+      <app-skeleton kind="page" />
     }
   `,
 })

@@ -43,7 +43,7 @@ import { UI } from '../../shared/ui';
           </div>
         </article>
       } @empty {
-        <div class="surface empty">No plans yet.</div>
+        <div class="surface empty"><app-empty>No plans yet.</app-empty></div>
       }
     </div>
 

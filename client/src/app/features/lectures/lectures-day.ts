@@ -168,6 +168,8 @@ import { RollCallComponent } from './roll-call';
           </section>
         </aside>
       </div>
+    } @else if (!error()) {
+      <app-skeleton kind="page" />
     }
 
     @if (rollFor(); as id) {

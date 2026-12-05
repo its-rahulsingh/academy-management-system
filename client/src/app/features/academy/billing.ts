@@ -175,6 +175,8 @@ declare global {
           </table>
         </div>
       </section>
+    } @else if (!error()) {
+      <app-skeleton kind="page" />
     }
   `,
   styles: `

@@ -51,7 +51,7 @@ const ROLE_HELP: Record<string, string> = {
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="5" class="empty">No users found.</td></tr>
+            <tr><td colspan="5" class="empty"><app-empty>No users found.</app-empty></td></tr>
           }
         </tbody>
       </table>

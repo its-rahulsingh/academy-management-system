@@ -88,6 +88,8 @@ function locationError(error: unknown): string {
           }
         </section>
       }
+    } @else if (!error()) {
+      <app-skeleton kind="panel" />
     }
 
     @if (rollFor(); as id) {

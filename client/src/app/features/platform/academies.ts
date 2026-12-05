@@ -31,7 +31,7 @@ import { UI } from '../../shared/ui';
     <div class="surface table-scroll">
       <table>
         <thead><tr><th>ACADEMY</th><th>PLAN</th><th>SUBSCRIPTION</th><th>PAID THROUGH</th><th>STUDENTS</th><th>USERS</th><th>STATUS</th><th></th></tr></thead>
-        <tbody>
+        <tbody [class.reloading]="list.loading()">
           @for (t of list.items(); track t.id) {
             <tr>
               <td><strong>{{ t.name }}</strong><small>code: {{ t.code }} · {{ t.contactEmail }}</small></td>
@@ -50,7 +50,7 @@ import { UI } from '../../shared/ui';
               <td class="row-actions"><a class="table-action" [routerLink]="['/platform/academies', t.id]">Manage →</a></td>
             </tr>
           } @empty {
-            <tr><td colspan="8" class="empty">{{ list.loading() ? 'Loading…' : 'No academies yet. Create the first one.' }}</td></tr>
+            <tr><td colspan="8" class="empty"><app-empty [loading]="list.loading()">No academies yet. Create the first one.</app-empty></td></tr>
           }
         </tbody>
       </table>

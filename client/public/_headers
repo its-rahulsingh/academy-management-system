@@ -1,0 +1,13 @@
+# Cloudflare Pages response headers (ignored when the server hosts the website). The same rules the server applies.
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+
+# The landing page frames its demo pages.
+/media/*
+  ! X-Frame-Options
+  X-Frame-Options: SAMEORIGIN
+
+/index.html
+  Cache-Control: no-cache

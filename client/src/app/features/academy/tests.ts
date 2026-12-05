@@ -29,7 +29,7 @@ import { UI, today } from '../../shared/ui';
       <div class="table-scroll">
         <table>
           <thead><tr><th>TEST</th><th>COURSE</th><th>DATE</th><th>MAX MARKS</th><th>RESULTS</th><th>AVERAGE</th><th></th></tr></thead>
-          <tbody>
+          <tbody [class.reloading]="tests.loading()">
             @for (t of tests.items(); track t.id) {
               <tr>
                 <td><strong>{{ t.title }}</strong><small>{{ t.subjectName }}</small></td>
@@ -41,7 +41,7 @@ import { UI, today } from '../../shared/ui';
                 <td class="row-actions"><button type="button" class="table-action" (click)="openResults(t)">Results →</button></td>
               </tr>
             } @empty {
-              <tr><td colspan="7" class="empty">{{ tests.loading() ? 'Loading…' : 'No tests yet.' }}</td></tr>
+              <tr><td colspan="7" class="empty"><app-empty [loading]="tests.loading()">No tests yet.</app-empty></td></tr>
             }
           </tbody>
         </table>

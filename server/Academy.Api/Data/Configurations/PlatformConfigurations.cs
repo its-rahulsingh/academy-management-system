@@ -154,6 +154,15 @@ internal sealed class PasswordResetTokenConfiguration : IEntityTypeConfiguration
     }
 }
 
+internal sealed class SignInKeyConfiguration : IEntityTypeConfiguration<Infrastructure.Auth.SignInKey>
+{
+    public void Configure(EntityTypeBuilder<Infrastructure.Auth.SignInKey> e)
+    {
+        e.ToTable("sign_in_keys");
+        e.Property(x => x.FriendlyName).HasMaxLength(200);
+    }
+}
+
 internal sealed class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
 {
     public void Configure(EntityTypeBuilder<AuditLog> e)

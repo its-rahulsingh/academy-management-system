@@ -37,7 +37,7 @@ import { LiveClassesComponent } from './live-classes';
           @if (image()) {
             <img [src]="image()" alt="Check-in QR code" width="320" height="320" />
           } @else {
-            <div class="qr-placeholder">Loading…</div>
+            <div class="qr-placeholder sk" role="status" aria-label="Loading"></div>
           }
         </div>
         <div class="qr-countdown" aria-hidden="true"><span [style.width.%]="progress()"></span></div>
@@ -62,7 +62,9 @@ import { LiveClassesComponent } from './live-classes';
             @if (canSetLocation) {
               <a class="text-button" routerLink="/app/profile">Set the academy's location →</a>
             }
-          }
+          } @else {
+      <app-skeleton kind="lines" [count]="3" />
+    }
         </section>
       </div>
     </div>
@@ -88,17 +90,17 @@ export class AttendanceComponent {
     this.api.get<AttendanceSettings>('attendance/settings').subscribe({ next: s => this.settings.set(s) });
     const timer = setInterval(() => {
       this.now.set(Date.now());
-      if (this.secondsLeft() === 0) this.loadCode();
+      if (this.secondsLeft() === 0) this.loadCode(true);
     }, 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
   }
 
   private loading = false;
 
-  private loadCode(): void {
+  private loadCode(background = false): void {
     if (this.loading) return;
     this.loading = true;
-    this.api.get<CheckInQr>('attendance/qr').subscribe({
+    this.api.get<CheckInQr>('attendance/qr', {}, background).subscribe({
       next: async qr => {
         this.loading = false;
         this.error.set('');

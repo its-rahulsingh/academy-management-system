@@ -61,7 +61,7 @@ interface VoidTarget {
         <thead>
           <tr><th>STUDENT</th><th>COURSE</th><th>PAYABLE</th><th>PAID</th><th>PENDING</th><th>STATUS</th><th></th></tr>
         </thead>
-        <tbody>
+        <tbody [class.reloading]="list.loading()">
           @for (s of list.items(); track s.id) {
             <tr [class.dimmed]="!s.active">
               <td><strong>{{ s.fullName }}</strong><small>{{ s.phone || s.email || '—' }}{{ s.active ? '' : ' · inactive' }}</small></td>
@@ -78,7 +78,7 @@ interface VoidTarget {
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="7" class="empty">{{ list.loading() ? 'Loading…' : 'No students found.' }}</td></tr>
+            <tr><td colspan="7" class="empty"><app-empty [loading]="list.loading()">No students found.</app-empty></td></tr>
           }
         </tbody>
       </table>

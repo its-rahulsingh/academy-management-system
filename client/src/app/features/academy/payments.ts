@@ -37,6 +37,8 @@ import { PaymentDialogComponent, PaymentSaved, savedMessage } from './payment-di
         <article class="stat white"><div class="stat-top">PAYMENTS</div><div class="stat-value">{{ s.count }}</div></article>
         <article class="stat rose"><div class="stat-top">REFUNDED</div><div class="stat-value">{{ s.refunded | money }}</div></article>
       </div>
+    } @else {
+      <app-skeleton kind="cards" />
     }
 
     <div class="filter-bar">
@@ -56,7 +58,7 @@ import { PaymentDialogComponent, PaymentSaved, savedMessage } from './payment-di
         <thead>
           <tr><th>RECEIPT</th><th>STUDENT</th><th>DATE</th><th>METHOD</th><th>AMOUNT</th><th>STATUS</th><th></th></tr>
         </thead>
-        <tbody>
+        <tbody [class.reloading]="list.loading()">
           @for (p of list.items(); track p.id) {
             <tr [class.dimmed]="p.status === 'Voided'">
               <td><strong>{{ p.receipt }}</strong><small>{{ p.kind }}</small></td>
@@ -73,7 +75,7 @@ import { PaymentDialogComponent, PaymentSaved, savedMessage } from './payment-di
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="7" class="empty">{{ list.loading() ? 'Loading…' : 'No payments found.' }}</td></tr>
+            <tr><td colspan="7" class="empty"><app-empty [loading]="list.loading()">No payments found.</app-empty></td></tr>
           }
         </tbody>
       </table>

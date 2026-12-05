@@ -176,6 +176,8 @@ const PRESETS: { key: string; label: string; range: () => [string, string] }[] =
           <p class="muted">Showing the latest 1,000 entries. The Excel download has all of them.</p>
         }
       </section>
+    } @else if (!error()) {
+      <app-skeleton kind="page" />
     }
   `,
 })

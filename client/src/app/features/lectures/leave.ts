@@ -50,7 +50,7 @@ import { UI, today } from '../../shared/ui';
             </div>
           </article>
         } @empty {
-          <p class="empty">No leave {{ status() === 'Pending' ? 'waiting' : 'yet' }}.</p>
+          <p class="empty"><app-empty>No leave {{ status() === 'Pending' ? 'waiting' : 'yet' }}.</app-empty></p>
         }
       </section>
 

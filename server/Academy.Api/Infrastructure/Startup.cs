@@ -9,6 +9,7 @@ using Academy.Api.Infrastructure.Email;
 using Academy.Api.Infrastructure.Tenancy;
 using Academy.Api.Infrastructure.Web;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -72,6 +73,11 @@ public static class Startup
 
         services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
+        // Cookie signing keys live in the database, so a restart or deploy does not sign everyone out.
+        services.AddDataProtection().SetApplicationName("AcademyFlow");
+        services.AddOptions<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>()
+            .Configure<IServiceScopeFactory>((options, scopes) => options.XmlRepository = new DbSignInKeyRepository(scopes));
+
         services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
         {
             options.Cookie.Name = "AcademyFlow.Auth";
@@ -121,6 +127,8 @@ public static class Startup
             app.UseForwardedHeaders();
             app.UseHsts();
         }
+        // After the forwarded headers, so the visitor address from the website's proxy wins over Cloudflare's.
+        app.UseFrontendProxy();
 
         app.UseExceptionHandler(handler => handler.Run(async context =>
         {

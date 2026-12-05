@@ -255,7 +255,7 @@ type Dialog = 'details' | 'subscription' | 'superAdmin' | 'password' | 'markPaid
         />
       }
     } @else if (!error()) {
-      <div class="empty">Loading…</div>
+      <app-skeleton kind="page" />
     }
   `,
 })

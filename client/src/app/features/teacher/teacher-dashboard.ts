@@ -206,6 +206,8 @@ export function duration(minutes: number): string {
           <span aria-hidden="true">▶</span> Clock in
         }
       </button>
+    } @else if (!error()) {
+      <app-skeleton kind="page" />
     }
 
     @if (withdrawTarget(); as target) {

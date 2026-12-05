@@ -1,3 +1,4 @@
+import { SkeletonComponent } from './skeleton';
 import { Component, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { Api, errorMessage } from '../core/api';
 import { AuditEntry } from '../core/models';
@@ -17,11 +18,11 @@ interface RecordHistory {
  */
 @Component({
   selector: 'app-record-history',
-  imports: [ModalComponent],
+  imports: [ModalComponent, SkeletonComponent],
   template: `
     <app-modal [title]="'History' + (data()?.title ? ' — ' + data()!.title : '')" saveLabel="" [wide]="true" [error]="error()" (closed)="closed.emit()">
       @if (!data() && !error()) {
-        <p class="helper">Loading…</p>
+        <app-skeleton kind="lines" [count]="4" />
       }
       @if (data(); as d) {
         @if (!d.entries.length) {

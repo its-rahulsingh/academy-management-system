@@ -30,7 +30,7 @@ import { UI } from '../../shared/ui';
     <div class="surface table-scroll">
       <table>
         <thead><tr><th>INVOICE</th><th>ACADEMY</th><th>PERIOD</th><th>DUE</th><th>AMOUNT</th><th>STATUS</th><th></th></tr></thead>
-        <tbody>
+        <tbody [class.reloading]="list.loading()">
           @for (invoice of list.items(); track invoice.id) {
             <tr>
               <td><strong>{{ invoice.invoiceNumber }}</strong><small>{{ invoice.planName }}</small></td>
@@ -47,7 +47,7 @@ import { UI } from '../../shared/ui';
               <td class="row-actions"><a class="table-action" [routerLink]="['/platform/academies', invoice.tenantId]">Open academy →</a></td>
             </tr>
           } @empty {
-            <tr><td colspan="7" class="empty">{{ list.loading() ? 'Loading…' : 'No invoices found.' }}</td></tr>
+            <tr><td colspan="7" class="empty"><app-empty [loading]="list.loading()">No invoices found.</app-empty></td></tr>
           }
         </tbody>
       </table>

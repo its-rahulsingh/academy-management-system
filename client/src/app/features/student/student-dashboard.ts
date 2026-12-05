@@ -185,6 +185,8 @@ import { portalRefresh } from '../teacher/teacher-shell';
       }
 
       <p class="muted gap-top">Fee receipts are emailed to you each time a payment is recorded. For anything about fees, contact the academy office.</p>
+    } @else if (!error()) {
+      <app-skeleton kind="page" />
     }
   `,
   styles: [`

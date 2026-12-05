@@ -1,5 +1,6 @@
 ﻿using Academy.Api.Data;
 using Academy.Api.Domain;
+using Academy.Api.Infrastructure.Billing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
@@ -34,7 +35,8 @@ public sealed record TenantAccess(
     int? LogoVersion,
     int? MaxFaculty = null,
     int? MaxReceiptEmailsPerMonth = null,
-    bool Free = false);
+    bool Free = false,
+    bool Lapsed = false);
 
 public static class TenantAccessRules
 {
@@ -57,19 +59,85 @@ public static class TenantAccessRules
             return (true, true, "Subscription payment is overdue. Access will stop when the grace period ends.");
         return (false, false, "The subscription has expired. Pay the outstanding invoice to restore access.");
     }
+
+    /// <summary>
+    /// A paid plan or trial whose time is up moves to the Free plan instead of locking the academy out: a trial on the
+    /// day after it ends, a paid plan when its grace period ends. Suspended academies and cancelled subscriptions stay
+    /// as they are; those are decisions the platform made.
+    /// </summary>
+    public static bool ShouldMoveToFree(
+        TenantStatus tenantStatus, SubscriptionStatus? subscriptionStatus, DateOnly? periodEnd, DateOnly today, int graceDays, bool free)
+    {
+        if (tenantStatus != TenantStatus.Active || free || subscriptionStatus is null or SubscriptionStatus.Cancelled || periodEnd is null)
+            return false;
+        return subscriptionStatus == SubscriptionStatus.Trialing ? today > periodEnd : today > periodEnd.Value.AddDays(graceDays);
+    }
 }
 
-public sealed class TenantAccessService(AcademyDbContext db, IMemoryCache cache, IOptions<SubscriptionOptions> options)
+public sealed class TenantAccessService(
+    AcademyDbContext db, IMemoryCache cache, IOptions<SubscriptionOptions> options, IServiceScopeFactory scopes, ILogger<TenantAccessService> logger)
 {
     private static readonly TimeSpan CacheTime = TimeSpan.FromSeconds(30);
+    /// <summary>How long to wait before trying again when an academy could not be moved to Free (no active Free plan).</summary>
+    private static readonly TimeSpan RetryMoveAfter = TimeSpan.FromMinutes(5);
+    /// <summary>One move at a time, so two requests arriving together do not both move the academy and email twice.</summary>
+    private static readonly SemaphoreSlim MoveGate = new(1, 1);
 
+    /// <summary>
+    /// The academy's access. A paid plan or trial whose time is up is moved to the Free plan here, on its first request,
+    /// rather than waiting for the billing job, so the academy keeps working.
+    /// </summary>
     public async Task<TenantAccess?> GetAsync(Guid tenantId, CancellationToken ct)
     {
-        return await cache.GetOrCreateAsync(CacheKey(tenantId), async entry =>
+        var state = await CachedAsync(tenantId, ct);
+        if (state is not { Lapsed: true } || cache.TryGetValue(NoMoveKey(tenantId), out _)) return state;
+
+        if (await MoveToFreeAsync(tenantId, ct))
+        {
+            Invalidate(tenantId);
+            return await CachedAsync(tenantId, ct);
+        }
+        cache.Set(NoMoveKey(tenantId), true, RetryMoveAfter);
+        return state;
+    }
+
+    private Task<TenantAccess?> CachedAsync(Guid tenantId, CancellationToken ct) =>
+        cache.GetOrCreateAsync(CacheKey(tenantId), async entry =>
         {
             entry.AbsoluteExpirationRelativeToNow = CacheTime;
             return await LoadAsync(tenantId, ct);
         });
+
+    /// <summary>Moves a lapsed subscription to Free in its own scope, so nothing the request has tracked is saved with it.</summary>
+    private async Task<bool> MoveToFreeAsync(Guid tenantId, CancellationToken ct)
+    {
+        await MoveGate.WaitAsync(ct);
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var scoped = scope.ServiceProvider.GetRequiredService<AcademyDbContext>();
+            var subscription = await scoped.Subscriptions.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.TenantId == tenantId, CancellationToken.None);
+            var tenantStatus = await scoped.Tenants.IgnoreQueryFilters().Where(t => t.Id == tenantId).Select(t => t.Status).FirstOrDefaultAsync(CancellationToken.None);
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            // Checked again under the gate: another request may have moved it already.
+            if (subscription is null || !TenantAccessRules.ShouldMoveToFree(tenantStatus, subscription.Status, subscription.CurrentPeriodEnd,
+                    today, options.Value.GraceDays, subscription.Price <= 0))
+                return subscription is not null;
+
+            var why = subscription.Status == SubscriptionStatus.Trialing ? "Your free trial has ended" : "The invoice for your plan was not paid in time";
+            var moved = await scope.ServiceProvider.GetRequiredService<BillingService>().MoveToFreeAsync(subscription, why, CancellationToken.None);
+            if (moved) logger.LogInformation("Academy {TenantId} moved to the Free plan on its next request: {Why}", tenantId, why);
+            return moved;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Could not move academy {TenantId} to the Free plan", tenantId);
+            return false;
+        }
+        finally
+        {
+            MoveGate.Release();
+        }
     }
 
     public void Invalidate(Guid tenantId) => cache.Remove(CacheKey(tenantId));
@@ -111,8 +179,11 @@ public sealed class TenantAccessService(AcademyDbContext db, IMemoryCache cache,
         return new TenantAccess(allowed, status, reason, row.Name, row.Code, row.Subscription?.PlanName,
             row.Subscription?.CurrentPeriodEnd, inGrace, row.Subscription?.MaxStudents, row.Subscription?.MaxUsers,
             row.Tagline, row.LogoVersion,
-            row.Subscription?.MaxFaculty, row.Subscription?.MaxReceiptEmailsPerMonth, row.Subscription is { Price: <= 0 });
+            row.Subscription?.MaxFaculty, row.Subscription?.MaxReceiptEmailsPerMonth, row.Subscription is { Price: <= 0 },
+            TenantAccessRules.ShouldMoveToFree(row.Status, row.Subscription?.Status, row.Subscription?.CurrentPeriodEnd, today,
+                options.Value.GraceDays, row.Subscription is { Price: <= 0 }));
     }
 
     private static string CacheKey(Guid tenantId) => $"tenant-access:{tenantId}";
+    private static string NoMoveKey(Guid tenantId) => $"tenant-access-no-free:{tenantId}";
 }

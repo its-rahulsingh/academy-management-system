@@ -1,6 +1,7 @@
 import { Component, Pipe, PipeTransform, computed, effect, input, output, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { EmptyComponent, SkeletonComponent } from './skeleton';
 
 const INR = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const INR_EXACT = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2 });
@@ -239,4 +240,5 @@ export function readLogo(file: File): Promise<string> {
 /** Everything a typical screen's template needs, so components import one list. */
 export const UI = [
   FormsModule, DecimalPipe, MoneyPipe, DayPipe, ModalComponent, ReasonDialogComponent, PagerComponent, StatusComponent, BrandMarkComponent,
+  SkeletonComponent, EmptyComponent,
 ] as const;

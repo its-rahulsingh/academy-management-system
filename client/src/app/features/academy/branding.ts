@@ -81,7 +81,7 @@ import { UI, readLogo } from '../../shared/ui';
         </div>
       </div>
     } @else if (!error()) {
-      <div class="empty">Loading…</div>
+      <app-skeleton kind="form" [count]="4" />
     }
   `,
 })

@@ -6,13 +6,14 @@ import { App } from './app/app';
 import { routes } from './app/app.routes';
 import { academicYearInterceptor } from './app/core/academic-year.service';
 import { sessionInterceptor } from './app/core/api';
+import { loadingInterceptor } from './app/core/loading';
 import { AuthService } from './app/core/auth.service';
 
 bootstrapApplication(App, {
   providers: [
-    provideHttpClient(withInterceptors([academicYearInterceptor, sessionInterceptor])),
+    provideHttpClient(withInterceptors([loadingInterceptor, academicYearInterceptor, sessionInterceptor])),
     provideRouter(routes, withComponentInputBinding(), withInMemoryScrolling({ anchorScrolling: 'enabled', scrollPositionRestoration: 'top' })),
-    // Resolve who is signed in before the first route guard runs.
-    provideAppInitializer(() => inject(AuthService).refresh()),
+    // Ask who is signed in, without holding the first screen: public pages show at once, guards of signed-in pages wait.
+    provideAppInitializer(() => { void inject(AuthService).ready(); }),
   ],
 }).catch(error => console.error(error));

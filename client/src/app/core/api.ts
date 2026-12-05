@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse, HttpInterceptorFn, HttpParams } from '@a
 import { Injectable, inject, signal } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { Observable, catchError, throwError } from 'rxjs';
+import { quiet } from './loading';
 import { AuthService } from './auth.service';
 import { Paged, Permission } from './models';
 
@@ -12,8 +13,9 @@ type QueryValue = string | number | boolean | null | undefined;
 export class Api {
   private readonly http = inject(HttpClient);
 
-  get<T>(path: string, query: Record<string, QueryValue> = {}): Observable<T> {
-    return this.http.get<T>(`/api/${path}`, { params: toParams(query) });
+  /** `background`: a refresh the user did not ask for, so it does not show the progress bar. */
+  get<T>(path: string, query: Record<string, QueryValue> = {}, background = false): Observable<T> {
+    return this.http.get<T>(`/api/${path}`, { params: toParams(query), context: background ? quiet() : undefined });
   }
 
   post<T = unknown>(path: string, body: unknown = {}): Observable<T> {
@@ -78,53 +80,74 @@ export const sessionInterceptor: HttpInterceptorFn = (request, next) => {
 
 // ---- Route guards ----
 
-export const guestOnly: CanActivateFn = () => {
+/**
+ * The landing page and sign-in: shown at once, without waiting for the session check. If the check then finds the
+ * visitor signed in, and they are still on that page, they are taken to where they belong.
+ */
+export const guestOnly: CanActivateFn = (_route, state) => {
   const auth = inject(AuthService);
-  return auth.session().authenticated ? inject(Router).parseUrl(auth.homeUrl()) : true;
+  const router = inject(Router);
+  if (auth.known()) return auth.session().authenticated ? router.parseUrl(auth.homeUrl()) : true;
+  void auth.ready().then(session => {
+    if (session.authenticated && router.url === state.url) void router.navigateByUrl(auth.homeUrl());
+  });
+  return true;
 };
 
-export const ownerOnly: CanActivateFn = () => {
+export const ownerOnly: CanActivateFn = async () => {
   const auth = inject(AuthService);
-  if (!auth.session().authenticated) return inject(Router).parseUrl('/login');
-  return auth.isOwner() ? true : inject(Router).parseUrl(auth.homeUrl());
+  const router = inject(Router);
+  await auth.ready();
+  if (!auth.session().authenticated) return router.parseUrl('/login');
+  return auth.isOwner() ? true : router.parseUrl(auth.homeUrl());
 };
 
-export const academyOnly: CanActivateFn = () => {
+export const academyOnly: CanActivateFn = async () => {
   const auth = inject(AuthService);
-  if (!auth.session().authenticated) return inject(Router).parseUrl('/login');
-  return auth.tenant() && !auth.isFaculty() && !auth.isStudent() ? true : inject(Router).parseUrl(auth.homeUrl());
+  const router = inject(Router);
+  await auth.ready();
+  if (!auth.session().authenticated) return router.parseUrl('/login');
+  return auth.tenant() && !auth.isFaculty() && !auth.isStudent() ? true : router.parseUrl(auth.homeUrl());
 };
 
 /** The student portal: only a student login whose academy has access. */
-export const studentOnly: CanActivateFn = () => {
+export const studentOnly: CanActivateFn = async () => {
   const auth = inject(AuthService);
-  if (!auth.session().authenticated) return inject(Router).parseUrl('/login');
-  return auth.isStudent() && auth.hasAccess() ? true : inject(Router).parseUrl(auth.homeUrl());
+  const router = inject(Router);
+  await auth.ready();
+  if (!auth.session().authenticated) return router.parseUrl('/login');
+  return auth.isStudent() && auth.hasAccess() ? true : router.parseUrl(auth.homeUrl());
 };
 
 /** The faculty portal: only a faculty login whose academy has access. */
-export const facultyOnly: CanActivateFn = () => {
+export const facultyOnly: CanActivateFn = async () => {
   const auth = inject(AuthService);
-  if (!auth.session().authenticated) return inject(Router).parseUrl('/login');
-  return auth.isFaculty() && auth.hasAccess() ? true : inject(Router).parseUrl(auth.homeUrl());
+  const router = inject(Router);
+  await auth.ready();
+  if (!auth.session().authenticated) return router.parseUrl('/login');
+  return auth.isFaculty() && auth.hasAccess() ? true : router.parseUrl(auth.homeUrl());
 };
 
 /**
  * Teaching Studio's presentation and phone remote: any signed-in user with the studio, from the workspace or the
  * faculty portal. A phone that is not signed in yet comes back here after signing in.
  */
-export const teachingOnly: CanActivateFn = (_route, state) => {
+export const teachingOnly: CanActivateFn = async (_route, state) => {
   const auth = inject(AuthService);
-  if (!auth.session().authenticated) return inject(Router).createUrlTree(['/login'], { queryParams: { next: state.url } });
-  return auth.hasAccess() && auth.can(Permission.TeachingStudio) ? true : inject(Router).parseUrl(auth.homeUrl());
+  const router = inject(Router);
+  await auth.ready();
+  if (!auth.session().authenticated) return router.createUrlTree(['/login'], { queryParams: { next: state.url } });
+  return auth.hasAccess() && auth.can(Permission.TeachingStudio) ? true : router.parseUrl(auth.homeUrl());
 };
 
 /** For screens that need a subscription in good standing and, optionally, a permission. */
 export function requires(permission?: string): CanActivateFn {
-  return () => {
+  return async () => {
     const auth = inject(AuthService);
-    if (!auth.hasAccess()) return inject(Router).parseUrl(auth.homeUrl());
-    return !permission || auth.can(permission) ? true : inject(Router).parseUrl('/app/dashboard');
+    const router = inject(Router);
+    await auth.ready();
+    if (!auth.hasAccess()) return router.parseUrl(auth.homeUrl());
+    return !permission || auth.can(permission) ? true : router.parseUrl('/app/dashboard');
   };
 }
 

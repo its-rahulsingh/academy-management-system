@@ -113,7 +113,7 @@ import { UI } from '../../shared/ui';
         <p class="powered">Powered by Ojas</p>
       </article>
     } @else if (!error()) {
-      <div class="empty">Loading…</div>
+      <app-skeleton kind="panel" [count]="8" />
     }
   `,
 })

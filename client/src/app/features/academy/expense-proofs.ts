@@ -18,7 +18,7 @@ import { UI } from '../../shared/ui';
       </p>
 
       @if (loading()) {
-        <p class="helper">Loading…</p>
+        <app-skeleton kind="lines" [count]="3" />
       } @else if (!files().length) {
         <div class="proof-empty">No bill or receipt attached yet.</div>
       }

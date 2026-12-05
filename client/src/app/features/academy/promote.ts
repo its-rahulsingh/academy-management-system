@@ -127,6 +127,8 @@ interface Row {
           </p>
         </section>
       }
+    } @else if (!error()) {
+      <app-skeleton kind="page" />
     }
   `,
 })

@@ -44,7 +44,7 @@ import { UI, today } from '../../shared/ui';
                 </td>
               </tr>
             } @empty {
-              <tr><td colspan="6" class="empty">No academic years yet.</td></tr>
+              <tr><td colspan="6" class="empty"><app-empty>No academic years yet.</app-empty></td></tr>
             }
           </tbody>
         </table>

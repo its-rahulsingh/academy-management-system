@@ -369,7 +369,7 @@ public static class AttendanceEndpoints
 
     private static string FormatDistance(double meters) => meters >= 1000 ? $"{meters / 1000:0.0} km" : $"{meters:0} m";
 
-    private static async Task<IResult> ClockIn(ClockInRequest request, AcademyDbContext db, ICurrentUser currentUser, HttpContext http, CancellationToken ct)
+    private static async Task<IResult> ClockIn(ClockInRequest request, AcademyDbContext db, ICurrentUser currentUser, HttpContext http, IOptions<AppOptions> options, CancellationToken ct)
     {
         Infrastructure.Usage.UsageTracker.Tag(http, request.Method == ClockMethod.Qr ? "QR clock-in" : request.Method == ClockMethod.Location ? "Location clock-in" : "Faculty portal");
         if (await CurrentFacultyAsync(db, currentUser, ct) is not { } faculty) return NotLinked();
@@ -387,8 +387,14 @@ public static class AttendanceEndpoints
         return await db.InTransactionAsync<IResult>(async () =>
         {
             if (!await db.LockFacultyAsync(faculty.Id, ct)) return NotLinked();
-            if (await db.FacultyClocks.AnyAsync(c => c.FacultyId == faculty.Id && c.OutAtUtc == null, ct))
-                return ApiResults.Conflict("You are already clocked in. Clock out of that class first.");
+            if (await db.FacultyClocks.FirstOrDefaultAsync(c => c.FacultyId == faculty.Id && c.OutAtUtc == null, ct) is { } open)
+            {
+                if (!ClassWatchService.FromEarlierDay(open, DateTime.UtcNow))
+                    return ApiResults.Conflict("You are already clocked in. Clock out of that class first.");
+                // Left running from an earlier day: close it now, as the scheduled check would, so this class can start.
+                var email = await db.Users.Where(u => u.FacultyId == faculty.Id && u.Active).Select(u => u.Email).FirstOrDefaultAsync(ct) ?? faculty.Email;
+                ClassWatchService.CloseForgotten(open, faculty.FullName, email, new EmailQueue(db), ClassWatchService.Portal(options.Value));
+            }
 
             var clock = new FacultyClock
             {
@@ -593,17 +599,18 @@ public static class AttendanceEndpoints
 }
 
 /// <summary>
-/// Looks after forgotten clock-outs, every few minutes: emails a faculty member once when a class has run past the
-/// academy's maximum class length, and at midnight closes any class still running, so it no longer blocks the next
-/// clock-in. A closed class pays nothing until someone enters when it really ended.
+/// Looks after forgotten clock-outs at the scheduled times (<see cref="QuietSchedule.RunHours"/>): emails a faculty
+/// member once when a class has run past the academy's maximum class length, and closes any class still running from
+/// an earlier day. A closed class pays nothing until someone enters when it really ended. Clocking in also closes the
+/// faculty member's own class left from an earlier day, so an early class never waits for a run.
 /// </summary>
 public sealed class ClassWatchService(IServiceScopeFactory scopes, ILogger<ClassWatchService> logger) : BackgroundService
 {
-    /// <summary>Runs at start-up (closing anything left from a night the server slept through), then on the quarter hour.</summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        do
+        while (!stoppingToken.IsCancellationRequested)
         {
+            await Task.Delay(QuietSchedule.UntilNextRun(DateTime.UtcNow), stoppingToken);
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
@@ -615,16 +622,35 @@ public sealed class ClassWatchService(IServiceScopeFactory scopes, ILogger<Class
             {
                 logger.LogError(ex, "Checking running classes failed");
             }
-            await Task.Delay(QuietSchedule.UntilNext(QuietSchedule.Slot, DateTime.UtcNow), stoppingToken);
         }
-        while (!stoppingToken.IsCancellationRequested);
     }
 
     public sealed record Result(int Reminded, int Closed);
 
+    public static string Portal(AppOptions options) =>
+        string.IsNullOrWhiteSpace(options.PublicBaseUrl) ? "the faculty portal" : $"{options.PublicBaseUrl.TrimEnd('/')}/teacher";
+
+    /// <summary>True when the class started on an earlier Indian date than <paramref name="nowUtc"/>.</summary>
+    public static bool FromEarlierDay(FacultyClock clock, DateTime nowUtc) =>
+        AcademyClock.LocalDate(clock.InAtUtc) < AcademyClock.LocalDate(nowUtc);
+
+    /// <summary>
+    /// Closes a class left running at the midnight after it started, with no pay until the real end time is entered,
+    /// and tells the faculty member.
+    /// </summary>
+    public static void CloseForgotten(FacultyClock clock, string facultyName, string? email, EmailQueue emails, string portal)
+    {
+        var started = AcademyClock.ToLocal(clock.InAtUtc).ToString("h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant();
+        clock.OutAtUtc = AcademyClock.UtcStartOf(AcademyClock.LocalDate(clock.InAtUtc).AddDays(1));
+        clock.OutMethod = ClockMethod.Auto;
+        if (!string.IsNullOrWhiteSpace(email))
+            emails.Enqueue(clock.TenantId, email, "Your class was not clocked out",
+                $"Hello {facultyName},\n\nYour class that started at {started} on {AcademyClock.LocalDate(clock.InAtUtc):dd MMM} was never clocked out, so it was closed at midnight.\n\n"
+                + $"It will not be paid until you enter the time it really ended. Open {portal} and tap \"Enter end time\".\n", "ClassReminder");
+    }
+
     public static async Task<Result> RunAsync(AcademyDbContext db, AppOptions options, DateTime nowUtc, CancellationToken ct)
     {
-        var today = AcademyClock.LocalDate(nowUtc);
         var running = await db.FacultyClocks.IgnoreQueryFilters()
             .Where(c => c.OutAtUtc == null)
             .Select(c => new
@@ -637,22 +663,16 @@ public sealed class ClassWatchService(IServiceScopeFactory scopes, ILogger<Class
             .ToListAsync(ct);
 
         var emails = new EmailQueue(db);
-        var portal = string.IsNullOrWhiteSpace(options.PublicBaseUrl) ? "the faculty portal" : $"{options.PublicBaseUrl.TrimEnd('/')}/teacher";
+        var portal = Portal(options);
         int reminded = 0, closed = 0;
         foreach (var row in running)
         {
             var clock = row.Clock;
             var started = AcademyClock.ToLocal(clock.InAtUtc).ToString("h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant();
-            if (AcademyClock.LocalDate(clock.InAtUtc) < today)
+            if (FromEarlierDay(clock, nowUtc))
             {
-                // Midnight has passed: close it, with no pay until the real end time is entered.
-                clock.OutAtUtc = AcademyClock.UtcStartOf(AcademyClock.LocalDate(clock.InAtUtc).AddDays(1));
-                clock.OutMethod = ClockMethod.Auto;
+                CloseForgotten(clock, row.FacultyName, row.Email, emails, portal);
                 closed++;
-                if (!string.IsNullOrWhiteSpace(row.Email))
-                    emails.Enqueue(clock.TenantId, row.Email, "Your class was not clocked out",
-                        $"Hello {row.FacultyName},\n\nYour class that started at {started} on {AcademyClock.LocalDate(clock.InAtUtc):dd MMM} was never clocked out, so it was closed at midnight.\n\n"
-                        + $"It will not be paid until you enter the time it really ended. Open {portal} and tap \"Enter end time\".\n", "ClassReminder");
             }
             else if (clock.ReminderSentAtUtc is null && (nowUtc - clock.InAtUtc).TotalMinutes > row.MaxClassMinutes)
             {

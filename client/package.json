@@ -5,7 +5,8 @@
   "scripts": {
     "start": "ng serve --host 127.0.0.1 --port 4200",
     "build": "ng build --configuration production",
-    "build:dev": "ng build --configuration development"
+    "build:dev": "ng build --configuration development",
+    "build:pages": "ng build --configuration production && node tools/pages-media.mjs"
   },
   "dependencies": {
     "@angular/common": "~21.2.0",

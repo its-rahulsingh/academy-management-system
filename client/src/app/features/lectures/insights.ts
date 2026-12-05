@@ -107,6 +107,8 @@ import { UI } from '../../shared/ui';
           <p class="muted small">Nobody below {{ d.threshold }}%.</p>
         }
       </section>
+    } @else if (!error()) {
+      <app-skeleton kind="page" />
     }
   `,
   styles: [`

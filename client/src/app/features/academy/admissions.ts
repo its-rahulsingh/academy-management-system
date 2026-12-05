@@ -53,6 +53,8 @@ const TABS: AdmissionStatus[] = ['Pending', 'Approved', 'Rejected'];
           </label>
         </div>
       </section>
+    } @else if (!error()) {
+      <app-skeleton kind="panel" />
     }
 
     <section class="surface">
@@ -89,7 +91,7 @@ const TABS: AdmissionStatus[] = ['Pending', 'Approved', 'Rejected'];
                 </td>
               </tr>
             } @empty {
-              <tr><td colspan="5" class="empty">{{ emptyText() }}</td></tr>
+              <tr><td colspan="5" class="empty"><app-empty>{{ emptyText() }}</app-empty></td></tr>
             }
           </tbody>
         </table>

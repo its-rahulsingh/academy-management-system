@@ -60,16 +60,18 @@ public sealed class SubscriptionTests(AppFactory factory)
     }
 
     [Fact]
-    public async Task Expired_academy_keeps_access_during_grace_then_loses_it_but_can_still_reach_billing()
+    public async Task Expired_paid_plan_keeps_access_during_grace_and_a_locked_academy_can_still_reach_billing()
     {
         var academy = await factory.NewAcademyAsync();
+        await SetStatusAsync(academy, SubscriptionStatus.Active);
 
         await SetPeriodEndAsync(academy, Today.AddDays(-3));
         await RefreshAccessAsync(academy);
         Assert.Equal(HttpStatusCode.OK, (await academy.Admin.GetAsync("/api/students")).StatusCode);
         Assert.True((await academy.Admin.GetJsonAsync("/api/auth/session"))["access"]!["inGrace"]!.GetValue<bool>());
 
-        await SetPeriodEndAsync(academy, Today.AddDays(-30));
+        // A lapsed plan moves to Free (ScheduleAndAccessTests); a cancelled one stays locked, with billing still open.
+        await SetStatusAsync(academy, SubscriptionStatus.Cancelled);
         await RefreshAccessAsync(academy);
         Assert.Equal(HttpStatusCode.PaymentRequired, (await academy.Admin.GetAsync("/api/students")).StatusCode);
         Assert.Equal(HttpStatusCode.PaymentRequired, (await academy.Admin.PostAsJsonAsync("/api/courses", new { name = "Blocked", fee = 1 })).StatusCode);

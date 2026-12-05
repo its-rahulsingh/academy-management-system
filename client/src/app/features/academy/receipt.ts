@@ -72,6 +72,8 @@ import { UI } from '../../shared/ui';
         </footer>
         <p class="powered">Powered by Ojas</p>
       </article>
+    } @else if (!error()) {
+      <app-skeleton kind="panel" />
     }
   `,
 })

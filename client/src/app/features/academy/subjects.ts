@@ -92,7 +92,7 @@ export class SubjectPickerComponent {
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="8" class="empty">No subjects yet. Add the subjects you teach, then link them to your courses.</td></tr>
+            <tr><td colspan="8" class="empty"><app-empty>No subjects yet. Add the subjects you teach, then link them to your courses.</app-empty></td></tr>
           }
         </tbody>
       </table>

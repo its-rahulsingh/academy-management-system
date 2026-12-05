@@ -2921,6 +2921,32 @@ namespace Academy.Api.Data.Migrations
                     b.ToTable("timetable_slots", (string)null);
                 });
 
+            modelBuilder.Entity("Academy.Api.Infrastructure.Auth.SignInKey", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("FriendlyName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("friendly_name");
+
+                    b.Property<string>("Xml")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("xml");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sign_in_keys");
+
+                    b.ToTable("sign_in_keys", (string)null);
+                });
+
             modelBuilder.Entity("Academy.Api.Infrastructure.Usage.DatabaseSizeDay", b =>
                 {
                     b.Property<DateOnly>("Date")

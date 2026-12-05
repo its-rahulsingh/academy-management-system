@@ -1,3 +1,4 @@
+import { SkeletonComponent } from '../../shared/skeleton';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -11,7 +12,7 @@ import { BrandMarkComponent, MoneyPipe } from '../../shared/ui';
  */
 @Component({
   selector: 'app-apply',
-  imports: [FormsModule, BrandMarkComponent, MoneyPipe],
+  imports: [FormsModule, BrandMarkComponent, MoneyPipe, SkeletonComponent],
   template: `
     <div class="apply-page">
       @if (notFound()) {
@@ -86,7 +87,7 @@ import { BrandMarkComponent, MoneyPipe } from '../../shared/ui';
       } @else if (error()) {
         <section class="apply-card"><div class="alert" role="alert">{{ error() }}</div></section>
       } @else {
-        <section class="apply-card"><p class="muted">Loading…</p></section>
+        <section class="apply-card"><app-skeleton kind="form" [count]="5" /></section>
       }
     </div>
   `,

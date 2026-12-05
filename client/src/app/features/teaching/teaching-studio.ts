@@ -8,7 +8,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TeachingInkedSlideComponent } from './teaching-ink';
 import {
   ACCENTS, AiTierKey, CreditShortfall, DeckVisibility, SLIDE_FORMATS, SLIDE_TYPES, SUBJECTS, SlideFormat, SlideType, TeachingClass, TeachingDeck,
-  TeachingDeckRow, TeachingLibrary, TeachingOptions, TeachingSessionRow, TeachingSlide, TeachingStatus, VISIBILITIES, creditsLeft, questionNumber, slideImage,
+  TeachingDeckRow, TeachingLibrary, TeachingOptions, TeachingSessionRow, TeachingSlide, TeachingStatus, VISIBILITIES, aiParts, creditsLeft, questionNumber, slideImage,
 } from './teaching-model';
 import { downloadPdf, pdfName } from './teaching-pdf';
 import { downloadPptx } from './teaching-pptx';
@@ -95,7 +95,9 @@ type View = 'list' | 'new' | 'edit' | 'class';
           </section>
         }
         }
-      }
+      } @else {
+      <app-skeleton kind="lines" [count]="3" />
+    }
       @if (error()) { <div class="alert" role="alert">{{ error() }}</div> }
       @if (status() && status()!.access !== 'None') {
       <div class="segmented ts-tabs" role="tablist">
@@ -271,6 +273,9 @@ type View = 'list' | 'new' | 'edit' | 'class';
           @if (left() !== null) {
             <p class="helper">{{ left() }} {{ left() === 1 ? 'credit' : 'credits' }} left{{ estimate() ? '. This uses about ' + estimate()![form.tier] + ' — you are charged what the AI actually uses' : '' }}.{{ tooDear(form.tier) ? ' Not enough for this model: pick a cheaper one, or turn AI off.' : '' }}</p>
           }
+          @if (parts() > 1) {
+            <p class="helper ts-parts">These notes are long, so the AI makes them in <b>{{ parts() }} parts</b>, a few at a time, and joins the slides in order. This can take a few minutes.</p>
+          }
         }
         @if (shortfall(); as sf) {
           <div class="ts-shortfall" role="alert">
@@ -292,7 +297,7 @@ type View = 'list' | 'new' | 'edit' | 'class';
           </div>
         }
         <div class="ts-actions">
-          <button type="button" class="primary" [disabled]="busy()" (click)="convert()">{{ busy() ? (form.useAi && aiLeft() ? 'Converting with AI… up to a minute' : 'Converting…') : '✦ Make slides' }}</button>
+          <button type="button" class="primary" [disabled]="busy()" (click)="convert()">{{ busy() ? (form.useAi && aiLeft() ? (parts() > 1 ? 'Converting with AI in ' + parts() + ' parts… a few minutes' : 'Converting with AI… up to a minute') : 'Converting…') : '✦ Make slides' }}</button>
         </div>
       </section>
     }
@@ -589,6 +594,8 @@ export class TeachingStudioComponent {
   protected readonly settingsOpen = signal(false);
   /** Credits each model would use for the notes on screen. */
   protected readonly estimate = signal<Record<AiTierKey, number> | null>(null);
+  /** How many parts the AI will make these notes in. */
+  protected readonly parts = signal(1);
   protected readonly shortfall = signal<CreditShortfall | null>(null);
   /** What the uploaded file adds to the estimate. */
   private fileSize = { chars: 0, pdfPages: 0, photo: false };
@@ -804,6 +811,8 @@ export class TeachingStudioComponent {
     clearTimeout(this.estimateTimer);
     this.estimateTimer = setTimeout(() => {
       const chars = this.form.notes.trim().length + this.fileSize.chars;
+      const st = this.status();
+      this.parts.set(st ? aiParts(chars, this.fileSize.pdfPages, this.fileSize.photo, st.partChars, st.pagesPerPart) : 1);
       if (chars === 0 && this.fileSize.pdfPages === 0 && !this.fileSize.photo) return this.estimate.set(null);
       this.api.post<Record<AiTierKey, number>>('teaching/estimate', { chars, pdfPages: this.fileSize.pdfPages, photo: this.fileSize.photo })
         .subscribe({ next: e => this.estimate.set(e), error: () => this.estimate.set(null) });
@@ -830,6 +839,7 @@ export class TeachingStudioComponent {
     this.file.set(null);
     this.fileSize = { chars: 0, pdfPages: 0, photo: false };
     this.estimate.set(null);
+    this.parts.set(1);
     this.shortfall.set(null);
     this.error.set('');
     this.view.set('new');
@@ -887,11 +897,12 @@ export class TeachingStudioComponent {
       ...this.form, courseId: this.form.courseId || null, subjectId: this.form.subjectId || null, chapterId: this.form.chapterId || null,
       fileName: this.file()?.name, fileDataUrl: this.file()?.dataUrl,
     };
-    this.api.post<{ deck: TeachingDeck; note: string | null; credits: number | null }>('teaching/decks', body).subscribe({
+    this.api.post<{ deck: TeachingDeck; note: string | null; parts: number; credits: number | null }>('teaching/decks', body).subscribe({
       next: r => {
         this.busy.set(false);
         this.showDeck(r.deck);
-        this.note.set([r.note, r.credits ? `This conversion used ${r.credits} AI credits.` : ''].filter(Boolean).join(' '));
+        this.note.set([r.parts > 1 && r.credits ? `The AI made these slides in ${r.parts} parts.` : '', r.note,
+          r.credits ? `This conversion used ${r.credits} AI credits.` : ''].filter(Boolean).join(' '));
         this.notify.success(`${r.deck.slides.length} slides ready — review them, then present or download`);
         this.refresh();
         this.loadStatus();
