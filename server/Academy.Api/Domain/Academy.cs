@@ -26,6 +26,20 @@ public sealed class Subject : TenantEntity
     /// <summary>The academy's own extra instructions for this subject's slides, e.g. "End every chapter with 5 practice sums".</summary>
     public string SlideGuide { get; set; } = "";
     public const int MaxSlideGuideLength = 600;
+    /// <summary>How decks for this subject teach by default: one of <see cref="DeckStyles"/>. The teacher can pick another.</summary>
+    public string DeckStyle { get; set; } = DeckStyles.Mixed;
+}
+
+/// <summary>
+/// What a deck is for. Teach: explanations shown on the slides, like a school presentation. Practice: questions with the
+/// answers kept for the teacher, worked on the board. Mixed: teach each topic, then a few questions on it.
+/// </summary>
+public static class DeckStyles
+{
+    public const string Teach = "teach";
+    public const string Practice = "practice";
+    public const string Mixed = "mixed";
+    public static readonly string[] All = [Teach, Practice, Mixed];
 }
 
 /// <summary>Slide formats for subjects: what the AI and the built-in rules lean on when making slides.</summary>

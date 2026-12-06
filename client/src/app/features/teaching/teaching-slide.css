@@ -34,3 +34,12 @@
 .ts-slide-points li { display: flex; gap: 1.6cqi; align-items: flex-start; }
 .ts-slide-points i { flex: none; width: 1.2cqi; height: 1.2cqi; border-radius: 50%; background: var(--accent); margin-top: 1.3cqi; }
 .ts-slide-points span { white-space: pre-wrap; }
+
+/* An answer shown on the slide (show "always", or "click" once revealed). */
+.ts-slide-answer { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: .9cqi; padding: 1.6cqi 2cqi; border-radius: 1cqi; background: rgb(255 255 255 / .07); border-left: .5cqi solid var(--accent); font-size: 2.6cqi; line-height: 1.4; }
+.ts-slide.light .ts-slide-answer { background: #f3f5f9; }
+.ts-slide-answer p { margin: 0; white-space: pre-wrap; }
+.ts-slide-answer p.pt { padding-left: 2.4cqi; position: relative; }
+.ts-slide-answer p.pt::before { content: ''; position: absolute; left: .4cqi; top: .75em; width: .9cqi; height: .9cqi; border-radius: 50%; background: var(--accent); transform: translateY(-50%); }
+.ts-slide-body > .ts-slide-answer { flex: 1; }
+.ts-slide-body:not(.wide-img) > .ts-slide-img { max-width: 55%; }

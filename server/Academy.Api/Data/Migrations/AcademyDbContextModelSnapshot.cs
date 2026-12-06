@@ -2098,6 +2098,14 @@ namespace Academy.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_user_id");
 
+                    b.Property<string>("DeckStyle")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("mixed")
+                        .HasColumnName("deck_style");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)

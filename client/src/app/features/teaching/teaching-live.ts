@@ -34,7 +34,8 @@ export class LiveLink {
     inject(DestroyRef).onDestroy(() => this.close());
   }
 
-  send(action: 'goto' | 'next' | 'prev' | 'blank' | 'clear', extra: { slide?: number; blank?: boolean } = {}): void {
+  /** For "reveal", <c>blank</c> carries whether the answer is shown. */
+  send(action: 'goto' | 'next' | 'prev' | 'blank' | 'clear' | 'reveal', extra: { slide?: number; blank?: boolean } = {}): void {
     this.api.post<LiveState>(`teaching/decks/${this.deckId}/live`, { action, ...extra }).subscribe({
       next: state => this.state.set(state),
       // The board works on its own if the link is down; the next command or reconnect brings them back in step.

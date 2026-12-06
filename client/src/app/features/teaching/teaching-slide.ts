@@ -1,5 +1,5 @@
 import { Component, computed, input } from '@angular/core';
-import { SlideDeck, pointsOf, slideLabel } from './teaching-model';
+import { SlideDeck, answerShown, pointsOf, slideLabel } from './teaching-model';
 
 /**
  * One slide drawn the way it looks in the PowerPoint: the academy's logo and name, the subject label and number,
@@ -45,10 +45,16 @@ import { SlideDeck, pointsOf, slideLabel } from './teaching-model';
               </div>
             }
             @if (s.image) {
-              <div class="ts-slide-body">
+              <div class="ts-slide-body" [class.wide-img]="!showAnswer()">
                 <img class="ts-slide-img" [src]="s.image" alt="" />
-                <div class="ts-slide-work"><span>{{ workLabel() }}</span></div>
+                @if (showAnswer()) {
+                  <div class="ts-slide-answer">@for (l of answerLines(); track $index) { <p [class.pt]="l.point">{{ l.text }}</p> }</div>
+                } @else {
+                  <div class="ts-slide-work"><span>{{ workLabel() }}</span></div>
+                }
               </div>
+            } @else if (showAnswer()) {
+              <div class="ts-slide-answer">@for (l of answerLines(); track $index) { <p [class.pt]="l.point">{{ l.text }}</p> }</div>
             } @else {
               <div class="ts-slide-work"><span>{{ workLabel() }}</span></div>
             }
@@ -67,12 +73,19 @@ export class TeachingSlideComponent {
   readonly logoUrl = input<string | null>(null);
   /** No rounded corners or label on the work area: for the full-screen presentation. */
   readonly flat = input(false);
+  /** A show-on-click slide's answer has been revealed (presenting), or should be drawn revealed (editor, notes). */
+  readonly revealed = input(false);
 
   protected readonly slide = computed(() => this.deck().slides[this.index()] ?? null);
   protected readonly coverLine = computed(() => [this.deck().subject, this.deck().className].filter(Boolean).join('  ·  '));
   protected readonly footer = computed(() => [this.academyName(), this.deck().subject, this.deck().title].filter(Boolean).join(' · '));
   protected readonly label = computed(() => slideLabel(this.deck(), this.index()));
   protected readonly points = computed(() => pointsOf(this.slide()?.question ?? ''));
+  protected readonly showAnswer = computed(() => { const s = this.slide(); return !!s && answerShown(s, this.revealed()); });
+  /** The answer's lines; "• " and numbered lines are drawn as points. */
+  protected readonly answerLines = computed(() =>
+    (this.slide()?.answer ?? '').split('\n').map(l => l.trim()).filter(Boolean)
+      .map(l => ({ point: /^[-•*▪●]\s*/.test(l), text: l.replace(/^(?:[-•*▪●])\s*/, '') })));
   protected readonly workLabel = computed(() => (this.flat() ? '' : 'Work area'));
 
   protected letter(k: number): string {

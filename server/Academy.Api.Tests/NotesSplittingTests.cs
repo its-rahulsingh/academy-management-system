@@ -110,7 +110,7 @@ public sealed class NotesSplittingTests
             return new PartAnswer([slide], new AiUsage(request.Model, 1_000, 500));
         }, NullLogger.Instance);
 
-        var result = await ai.ConvertAsync("claude-sonnet-5-5", "Physics", "", "Motion", Chapter(20), null, SlideFormats.Numericals, "", default);
+        var result = await ai.ConvertAsync("claude-sonnet-5-5", "Physics", "", "Motion", Chapter(20), null, SlideFormats.Numericals, "", DeckStyles.Mixed, default);
 
         Assert.True(result.Parts > 1);
         Assert.Equal(result.Parts, seen.Count);
@@ -131,7 +131,7 @@ public sealed class NotesSplittingTests
         }, NullLogger.Instance);
 
         // Fits one request by size, but the answer runs out of room: halved, then both halves made by the AI.
-        var result = await ai.ConvertAsync("m", "Physics", "", "Motion", Chapter(4), null, SlideFormats.Numericals, "", default);
+        var result = await ai.ConvertAsync("m", "Physics", "", "Motion", Chapter(4), null, SlideFormats.Numericals, "", DeckStyles.Mixed, default);
 
         Assert.Equal(3, calls);
         Assert.Equal(2, result.Slides.Count);
@@ -148,7 +148,7 @@ public sealed class NotesSplittingTests
             return Task.FromResult(new PartAnswer([new TeachingSlide("question", "AI slide")], new AiUsage(request.Model, 100, 100)));
         }, NullLogger.Instance);
 
-        var result = await ai.ConvertAsync("m", "Physics", "", "Motion", Chapter(20), null, SlideFormats.Numericals, "", default);
+        var result = await ai.ConvertAsync("m", "Physics", "", "Motion", Chapter(20), null, SlideFormats.Numericals, "", DeckStyles.Mixed, default);
 
         Assert.Equal(result.Parts - 1, result.Usage.Count);
         Assert.Contains(result.Slides, s => s.Question.Contains("Find its acceleration"));
@@ -162,7 +162,7 @@ public sealed class NotesSplittingTests
         var ai = NotesAi.WithSender((_, _) => throw new HttpRequestException("down"), NullLogger.Instance);
 
         var ex = await Assert.ThrowsAsync<NotesAiException>(() =>
-            ai.ConvertAsync("m", "Physics", "", "Motion", Chapter(20), null, SlideFormats.Numericals, "", default));
+            ai.ConvertAsync("m", "Physics", "", "Motion", Chapter(20), null, SlideFormats.Numericals, "", DeckStyles.Mixed, default));
         Assert.Contains("could not be reached", ex.Message);
     }
 

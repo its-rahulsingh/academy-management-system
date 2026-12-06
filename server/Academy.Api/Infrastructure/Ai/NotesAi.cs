@@ -24,7 +24,8 @@ public sealed record NotesPart(
     bool Opens, bool Closes, bool Whole, bool CachePdf);
 
 /// <summary>Everything one request needs.</summary>
-public sealed record PartRequest(string Model, string Subject, string ClassName, string Chapter, string Format, string Guide, NotesPart Part);
+public sealed record PartRequest(
+    string Model, string Subject, string ClassName, string Chapter, string Format, string Guide, NotesPart Part, string Style = DeckStyles.Mixed);
 
 /// <summary>The slides one request made and the tokens it used.</summary>
 public sealed record PartAnswer(List<TeachingSlide> Slides, AiUsage Usage);
@@ -68,17 +69,28 @@ public sealed class NotesAi
     public bool Enabled => _send is not null;
 
     private const string Instructions = """
-        You turn a teacher's chapter notes into slides for teaching in a classroom, in the style used by Indian
-        coaching institutes: each slide shows ONE question, problem or concept prompt, and the teacher solves or
-        explains it on the board by hand. Your output fills a fixed slide template.
+        You turn a teacher's chapter notes into slides for teaching in a classroom in India. Each slide holds ONE
+        question, problem, concept or diagram. Depending on the deck's style (given with the notes), a slide either
+        shows its explanation for the class to read, or keeps it for the teacher, who works it out on the board.
+        Your output fills a fixed slide template.
 
         Rules:
         - Follow the notes. Keep every question, example and exercise they contain, in their order. Do not invent
           new questions; you may turn a short theory passage into a concept-check prompt ("State Newton's first law").
-        - The "question" is what appears on the slide: short, clear, exactly as a teacher would write it. Keep given
-          values, units and options. Do not put the answer or solution on the slide.
-        - The "answer" is private to the teacher (presenter notes): the final answer, key steps or the point to make.
-          Use the notes' own answer or solution when there is one; otherwise write a brief correct answer.
+        - The "question" is the slide's heading or prompt: short, clear, exactly as a teacher would write it. Keep given
+          values, units and options. Never put the answer inside "question".
+        - The "answer" is the explanation, solution or answer: use the notes' own when there is one; otherwise write a
+          brief correct one. Keep it short enough to read on a slide (up to about 6 short lines; use "• " lines for lists).
+        - "show" says where the answer appears: "always" puts it on the slide for the class to read (definitions,
+          explanations, processes, comparisons, a diagram's labels); "click" reveals it on the slide after the teacher
+          clicks (quick checks, MCQs, short questions the class answers aloud); "hidden" keeps it for the teacher and
+          leaves board space (practice problems, numericals to solve, long answers to write).
+        - "figure": only when the notes come as an attached PDF or photo. If the slide is about a figure (diagram,
+          labelled drawing, flowchart, map, graph, or a table printed as a picture) that appears on a page, give its
+          place: "page" (1 = the first page of the attachment; always 1 for a photo) and its box as fractions of that
+          page: "left", "top", "width", "height" (0 to 1, measured from the page's top-left corner). Include the
+          figure's own labels and caption inside the box. Leave "figure" out when there is no such figure or the notes
+          are typed text.
         - Write maths and science with Unicode, not LaTeX: x², v₀, H₂SO₄, √2, π, Δ, θ, →, ⇌, ≤, ×, ÷, ½.
         - Keep the language of the notes (Hindi stays Hindi, mixed stays mixed).
         - Types: "title" for a section heading; "mcq" when there are options (put them in "options", without the
@@ -89,6 +101,29 @@ public sealed class NotesAi
         - "space" is how much board space the solution needs: "small", "medium" or "large".
         - At most 150 slides in all. Leave out page numbers, headers, footers and repeated text from scanned pages.
         """;
+
+    /// <summary>What the deck is for, which decides where answers appear.</summary>
+    private static string StyleGuide(string style) => style switch
+    {
+        DeckStyles.Teach => """
+            Style: TEACH. This deck explains the chapter to the class, like a school presentation.
+            - Most slides are "concept", "points" and "diagram" slides with "show": "always", so the class reads the
+              explanation on the slide.
+            - Quick checks after a topic are "mcq" or short "question" slides with "show": "click".
+            - Use "hidden" only for problems the class must solve on the board.
+            """,
+        DeckStyles.Practice => """
+            Style: PRACTICE. This deck is for solving questions on the board.
+            - Keep every question from the notes as its own slide with "show": "hidden"; the teacher works it out.
+            - MCQs and one-word answers may use "show": "click".
+            - Add explanation slides only where the notes explain something before the questions.
+            """,
+        _ => """
+            Style: MIXED. Teach each topic, then practise it.
+            - Explain each topic first with "concept", "points" and "diagram" slides, "show": "always".
+            - Then its questions: quick checks and MCQs with "show": "click"; problems and long answers "hidden".
+            """
+    };
 
     /// <summary>How each subject format shapes the slides.</summary>
     private static string FormatGuide(string format) => format switch
@@ -130,7 +165,7 @@ public sealed class NotesAi
     /// </summary>
     public async Task<AiConversion> ConvertAsync(
         string model, string subject, string className, string chapter, string text, NotesFile? file, string format, string guide,
-        CancellationToken ct)
+        string style, CancellationToken ct)
     {
         if (_send is null) throw new NotesAiException("The AI converter is not set up.");
 
@@ -140,7 +175,7 @@ public sealed class NotesAi
         async Task Run(int i)
         {
             await gate.WaitAsync(ct);
-            try { results[i] = await RunPartAsync(new PartRequest(model, subject, className, chapter, format, guide, parts[i]), 0, ct); }
+            try { results[i] = await RunPartAsync(new PartRequest(model, subject, className, chapter, format, guide, parts[i], style), 0, ct); }
             finally { gate.Release(); }
         }
 
@@ -234,7 +269,7 @@ public sealed class NotesAi
         }
         var label = part.Count > 1 ? $"Part {part.Number} of {part.Count}" : "Part of the notes";
         var opening = NotesSplitter.Headings(part.Text, 1) is [var h] ? $" (from “{h}”)" : "";
-        return new PartResult(NotesRules.Convert(part.Text, request.Format), [],
+        return new PartResult(NotesRules.Convert(part.Text, request.Format, request.Style), [],
             [new Problem(whole, $"{label}{opening} was made by the built-in rules because {Lower(reason)}.")], 0);
     }
 
@@ -351,6 +386,7 @@ public sealed class NotesAi
         var text = new StringBuilder();
         text.Append($"Subject: {request.Subject}\nClass: {(request.ClassName.Length > 0 ? request.ClassName : "not given")}\nChapter: {request.Chapter}\n\n");
         text.Append(FormatGuide(request.Format)).Append('\n');
+        text.Append(StyleGuide(request.Style)).Append('\n');
         if (request.Guide.Trim().Length > 0)
             text.Append($"The academy's instructions for this subject:\n<academy_instructions>\n{request.Guide.Trim()}\n</academy_instructions>\n\n");
         if (!part.Whole)
@@ -385,14 +421,29 @@ public sealed class NotesAi
         {
             type = "object",
             additionalProperties = false,
-            required = new[] { "type", "question", "options", "answer", "space" },
+            required = new[] { "type", "question", "options", "answer", "space", "show" },
             properties = new
             {
                 type = new { type = "string", @enum = TeachingStudio.SlideTypes.Where(t => t != "blank").ToArray() },
                 question = new { type = "string" },
                 options = new { type = "array", items = new { type = "string" } },
                 answer = new { type = "string" },
-                space = new { type = "string", @enum = TeachingStudio.Spaces }
+                space = new { type = "string", @enum = TeachingStudio.Spaces },
+                show = new { type = "string", @enum = TeachingStudio.Shows },
+                figure = new
+                {
+                    type = "object",
+                    additionalProperties = false,
+                    required = new[] { "page", "left", "top", "width", "height" },
+                    properties = new
+                    {
+                        page = new { type = "integer" },
+                        left = new { type = "number" },
+                        top = new { type = "number" },
+                        width = new { type = "number" },
+                        height = new { type = "number" }
+                    }
+                }
             }
         };
         return new Dictionary<string, JsonElement>

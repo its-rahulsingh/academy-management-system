@@ -1,6 +1,6 @@
 import { EnvironmentInjector, createComponent } from '@angular/core';
 import { InkMap, paintStroke } from './teaching-ink';
-import { SlideDeck, slideLabel } from './teaching-model';
+import { SlideDeck, answerShown, slideLabel } from './teaching-model';
 import { TeachingSlideComponent } from './teaching-slide';
 
 /** Page image size in pixels (16:9, sharp enough to print on A4 landscape). */
@@ -18,7 +18,10 @@ export interface PdfOptions {
   fileName: string;
   /** A class's writing to draw on the slides (presenter slide number: 0 is the cover). */
   ink?: InkMap | null;
-  /** Add pages with each question's answer at the end. */
+  /**
+   * Include the answers: show-on-click answers are printed on their slides (unless a class wrote on that slide,
+   * so the writing stays where it was), and the rest are listed on pages at the end.
+   */
   answers?: boolean;
   onProgress?: (done: number, total: number) => void;
 }
@@ -44,9 +47,15 @@ export async function downloadPdf(deck: SlideDeck, options: PdfOptions): Promise
 
   const pages: Uint8Array[] = [];
   const total = deck.slides.length + 1;
+  /** Slides whose answer is already printed on them. */
+  const onSlide = new Set<number>();
   try {
     for (let i = -1; i < deck.slides.length; i++) {
+      const s = deck.slides[i];
+      const revealed = !!options.answers && !options.ink?.[String(i + 1)]?.length;
+      if (s && answerShown(s, revealed)) onSlide.add(i);
       ref.setInput('index', i);
+      ref.setInput('revealed', revealed);
       ref.changeDetectorRef.detectChanges();
       await imagesReady(mount);
       const slide = mount.querySelector<HTMLElement>('.ts-slide');
@@ -64,7 +73,7 @@ export async function downloadPdf(deck: SlideDeck, options: PdfOptions): Promise
       // Let the page breathe between slides on long decks.
       await new Promise(r => setTimeout(r));
     }
-    if (options.answers) for (const page of answerPages(deck, options.academy.name)) pages.push(await jpeg(page));
+    if (options.answers) for (const page of answerPages(deck, options.academy.name, onSlide)) pages.push(await jpeg(page));
   } finally {
     ref.destroy();
     host.remove();
@@ -205,10 +214,10 @@ function paintText(ctx: CanvasRenderingContext2D, node: Text, cs: CSSStyleDeclar
 // ---- answers ----
 
 /** White pages listing each question's answer, for decks whose answers may be shown. */
-function answerPages(deck: SlideDeck, academy: string): HTMLCanvasElement[] {
+function answerPages(deck: SlideDeck, academy: string, onSlide: Set<number>): HTMLCanvasElement[] {
   const items = deck.slides
     .map((s, i) => ({ s, i }))
-    .filter(({ s }) => s.answer?.trim() && s.type !== 'title' && s.type !== 'blank' && s.type !== 'points')
+    .filter(({ s, i }) => s.answer?.trim() && s.type !== 'title' && s.type !== 'blank' && s.type !== 'points' && !onSlide.has(i))
     .map(({ s, i }) => ({ label: slideLabel(deck, i), question: s.question, answer: s.answer.trim() }));
   if (!items.length) return [];
 

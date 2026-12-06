@@ -133,3 +133,12 @@
 @media (max-width: 760px) {
   .ts-lib-chapter { grid-template-columns: 1fr; gap: 6px; }
 }
+
+.ts-styles { border: 0; padding: 0; margin: 4px 0 10px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ts-styles legend { font-weight: 700; font-size: 13px; margin-bottom: 6px; padding: 0; }
+.ts-style { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line, #dfe3ea); border-radius: 12px; cursor: pointer; background: var(--surface, #fff); }
+.ts-style.on { border-color: var(--primary, #5147df); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary, #5147df) 18%, transparent); }
+.ts-style input { position: absolute; opacity: 0; pointer-events: none; }
+.ts-style b { font-size: 14px; }
+.ts-style small { color: var(--muted, #667085); line-height: 1.35; }
+@media (max-width: 720px) { .ts-styles { grid-template-columns: 1fr; } }

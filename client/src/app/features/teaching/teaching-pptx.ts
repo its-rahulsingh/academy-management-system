@@ -40,7 +40,9 @@ function questionHeight(slide: TeachingSlide): number {
 /**
  * Builds the PowerPoint in the browser and downloads it: a title slide, then one slide per question in the
  * academy's style (logo, name, subject label and colour, board theme) with a writing area for the teacher.
- * Each slide's answer goes into the presenter notes, which only the teacher sees while presenting.
+ * Each slide's answer goes into the presenter notes, which only the teacher sees while presenting. An answer meant
+ * for the slide is printed on it; one shown after a click becomes a second copy of the slide with the answer, so the
+ * next click in PowerPoint reveals it.
  */
 export async function downloadPptx(deck: SlideDeck, academy: { name: string; logoUrl: string | null }): Promise<void> {
   const { default: PptxGenJS } = await import('pptxgenjs');
@@ -109,9 +111,27 @@ export async function downloadPptx(deck: SlideDeck, academy: { name: string; log
     slide.addImage({ data, x: x + (w - iw) / 2, y: y + (h - ih) / 2, w: iw, h: ih });
   };
 
+  /** The answer printed in a box where the board space would be. */
+  const answerBox = (slide: ReturnType<typeof pptx.addSlide>, text: string, x: number, y: number, w: number, h: number) => {
+    if (h < 0.6) return;
+    slide.addShape(pptx.ShapeType.roundRect, { x, y, w, h, rectRadius: 0.08, fill: { color: card }, line: { color: line, width: 1 } });
+    slide.addShape(pptx.ShapeType.rect, { x, y: y + 0.12, w: 0.07, h: h - 0.24, fill: { color: accent }, line: { color: accent } });
+    const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+    slide.addText(lines.map(l => {
+      const point = /^[-•*▪●]\s*/.test(l);
+      return { text: point ? l.replace(/^[-•*▪●]\s*/, '') : l, options: { bullet: point ? { indent: 16 } : false, breakLine: true } };
+    }), { x: x + 0.25, y: y + 0.12, w: w - 0.4, h: h - 0.24, fontFace: FONT, fontSize: 20, color: fg, valign: 'top', fit: 'shrink', paraSpaceAfter: 6 });
+  };
+
+  let page = 1;
   for (const [i, s] of deck.slides.entries()) {
+    const shows = s.answer.trim() && !['title', 'blank', 'points'].includes(s.type) ? (s.show ?? 'hidden') : 'hidden';
+    await addSlide(i, s, ++page, shows === 'always');
+    if (shows === 'click') await addSlide(i, s, ++page, true);
+  }
+
+  async function addSlide(i: number, s: TeachingSlide, page: number, withAnswer: boolean): Promise<void> {
     const slide = pptx.addSlide();
-    const page = i + 2;
     if (s.answer.trim()) slide.addNotes(s.answer);
 
     if (s.type === 'title') {
@@ -120,13 +140,13 @@ export async function downloadPptx(deck: SlideDeck, academy: { name: string; log
       slide.addText(s.question, { x: 1, y: 2.4, w: W - 2, h: 2.2, fontFace: FONT, fontSize: 40, bold: true, color: fg, align: 'center', valign: 'middle', fit: 'shrink' });
       slide.addText(deck.subject, { x: 1, y: 4.6, w: W - 2, h: 0.5, fontFace: FONT, fontSize: 16, color: accent, align: 'center', bold: true });
       foot(slide, page);
-      continue;
+      return;
     }
     if (s.type === 'blank') {
       header(slide, slideLabel(deck, i));
       workArea(slide, 1.15);
       foot(slide, page);
-      continue;
+      return;
     }
     if (s.type === 'points') {
       header(slide, slideLabel(deck, i));
@@ -136,11 +156,11 @@ export async function downloadPptx(deck: SlideDeck, academy: { name: string; log
       });
       if (s.image) await picture(slide, s.image, 0.5 + w + 0.3, 1.1, w, H - 1.95);
       foot(slide, page);
-      continue;
+      return;
     }
 
     header(slide, slideLabel(deck, i));
-    const qh = questionHeight(s);
+    const qh = withAnswer ? Math.min(questionHeight(s), s.image ? 1.3 : 1.5) : questionHeight(s);
     slide.addText(s.question, { x: 0.5, y: 1.1, w: W - 1, h: qh, fontFace: FONT, fontSize: 26, color: fg, valign: 'top', fit: 'shrink', paraSpaceAfter: 6 });
     let top = 1.1 + qh + 0.1;
     const options = s.options ?? [];
@@ -157,15 +177,18 @@ export async function downloadPptx(deck: SlideDeck, academy: { name: string; log
       top += Math.ceil(Math.min(options.length, 6) / 2) * 0.62 + 0.1;
     }
     if (s.image) {
-      // The picture on the left, the board space on the right.
+      // The picture on the left, the answer or the board space on the right.
       const h = H - 0.75 - top;
       const w = (W - 1) / 2 - 0.15;
       await picture(slide, s.image, 0.5, top, w, h);
-      if (h >= 0.6) {
+      if (withAnswer) answerBox(slide, s.answer, 0.5 + w + 0.3, top, w, h);
+      else if (h >= 0.6) {
         slide.addShape(pptx.ShapeType.roundRect, {
           x: 0.5 + w + 0.3, y: top, w, h, rectRadius: 0.08, fill: { color: card }, line: { color: line, width: 1, dashType: 'dash' },
         });
       }
+    } else if (withAnswer) {
+      answerBox(slide, s.answer, 0.5, top, W - 1, H - 0.75 - top);
     } else {
       workArea(slide, top);
     }

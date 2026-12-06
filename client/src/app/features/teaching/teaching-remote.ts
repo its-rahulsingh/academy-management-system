@@ -42,7 +42,7 @@ import { TeachingDeck, questionNumber } from './teaching-model';
 
         @if (slide() > 0 && current()?.type !== 'title' && current()?.type !== 'blank') {
           <section class="tr-answer">
-            <h2>Answer <small>only you see this</small></h2>
+            <h2>Answer <small>{{ answerWhere() }}</small></h2>
             <p>{{ current()?.answer || 'No answer saved for this slide.' }}</p>
           </section>
         }
@@ -58,8 +58,12 @@ import { TeachingDeck, questionNumber } from './teaching-model';
           <button type="button" (click)="link.send('clear')">Wipe ink</button>
         </div>
         <div class="tr-big">
-          <button type="button" (click)="prev()" [disabled]="slide() === 0" aria-label="Previous slide">◀ Back</button>
-          <button type="button" class="next" (click)="next()" [disabled]="slide() >= total() - 1" aria-label="Next slide">Next ▶</button>
+          <button type="button" (click)="prev()" [disabled]="slide() === 0 && !revealed()" [attr.aria-label]="revealed() ? 'Hide the answer' : 'Previous slide'">
+            {{ revealed() ? '◀ Hide answer' : '◀ Back' }}
+          </button>
+          <button type="button" class="next" (click)="next()" [disabled]="slide() >= total() - 1 && !canReveal()" [attr.aria-label]="canReveal() ? 'Show the answer' : 'Next slide'">
+            {{ canReveal() ? 'Show answer ▶' : 'Next ▶' }}
+          </button>
         </div>
       </footer>
     } @else if (!error()) {
@@ -81,6 +85,19 @@ export class TeachingRemoteComponent {
   protected readonly blank = computed(() => this.link.state()?.blank ?? false);
   protected readonly boards = computed(() => this.link.state()?.boards ?? 0);
   protected readonly current = computed(() => this.deck()?.slides[this.slide() - 1] ?? null);
+  protected readonly revealed = computed(() => this.link.state()?.revealed ?? false);
+  /** The slide shows its answer after a click, and it has not been shown yet. */
+  protected readonly canReveal = computed(() => {
+    const s = this.current();
+    return !!s && s.show === 'click' && !!s.answer?.trim() && !this.revealed();
+  });
+  protected readonly answerWhere = computed(() => {
+    const s = this.current();
+    if (!s?.answer?.trim()) return 'only you see this';
+    if (s.show === 'always') return 'on the slide';
+    if (s.show === 'click') return this.revealed() ? 'on the board now' : 'Next shows it on the board';
+    return 'only you see this';
+  });
   protected readonly home = computed(() => (this.auth.isFaculty() ? '/teacher/teaching' : '/app/teaching'));
 
   protected readonly label = computed(() => {

@@ -17,7 +17,7 @@
             "index": "src/index.html",
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
-            "assets": [{ "glob": "**/*", "input": "public" }],
+            "assets": [{ "glob": "**/*", "input": "public" }, { "glob": "pdf.worker.min.mjs", "input": "node_modules/pdfjs-dist/build", "output": "pdfjs" }],
             "styles": ["src/styles.css"],
             "allowedCommonJsDependencies": ["pptxgenjs", "jszip", "qrcode", "jsqr"]
           },

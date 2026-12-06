@@ -42,3 +42,4 @@
 
 .tp-loading, .tp-error { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center; color: #cfd6e4; }
 .tp-error button { border: 0; border-radius: 10px; padding: 10px 18px; background: #5147df; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.tp-bar .tp-reveal { border-color: rgb(255 255 255 / .3); padding: 0 12px; }

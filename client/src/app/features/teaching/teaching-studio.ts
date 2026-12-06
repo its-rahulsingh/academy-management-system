@@ -7,12 +7,14 @@ import { UI } from '../../shared/ui';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TeachingInkedSlideComponent } from './teaching-ink';
 import {
-  ACCENTS, AiTierKey, CreditShortfall, DeckVisibility, SLIDE_FORMATS, SLIDE_TYPES, SUBJECTS, SlideFormat, SlideType, TeachingClass, TeachingDeck,
+  ACCENTS, AiTierKey, CreditShortfall, DECK_STYLES, DeckStyle, DeckVisibility, SLIDE_FORMATS, SLIDE_SHOWS, SLIDE_TYPES, SUBJECTS, SlideFormat, SlideType,
+  TeachingClass, TeachingDeck,
   TeachingDeckRow, TeachingLibrary, TeachingOptions, TeachingSessionRow, TeachingSlide, TeachingStatus, VISIBILITIES, aiParts, creditsLeft, questionNumber, slideImage,
 } from './teaching-model';
 import { downloadPdf, pdfName } from './teaching-pdf';
 import { downloadPptx } from './teaching-pptx';
 import { TeachingSlideComponent } from './teaching-slide';
+import { cutFigures, hasFigures } from './teaching-figures';
 
 type View = 'list' | 'new' | 'edit' | 'class';
 
@@ -243,6 +245,15 @@ type View = 'list' | 'new' | 'edit' | 'class';
         @if (formFormat(); as f) {
           <p class="helper ts-format-note">✦ <b>{{ f.label }}</b> slides: {{ f.blurb }} Admins set each subject's format on the Subjects page.</p>
         }
+        <fieldset class="ts-styles">
+          <legend>What is this presentation for?</legend>
+          @for (st of deckStyles; track st.value) {
+            <label class="ts-style" [class.on]="form.style === st.value">
+              <input type="radio" name="ts-style" [value]="st.value" [(ngModel)]="form.style" />
+              <b>{{ st.label }}</b><small>{{ st.blurb }}</small>
+            </label>
+          }
+        </fieldset>
         <label for="ts-notes">Paste the notes</label>
         <textarea id="ts-notes" rows="12" [(ngModel)]="form.notes" (ngModelChange)="refreshEstimate()" placeholder="Q1. State Newton's first law.&#10;Ans: ...&#10;&#10;Q2. A force of 10 N acts on 2 kg. Find the acceleration."></textarea>
         <div class="ts-or">or</div>
@@ -343,7 +354,7 @@ type View = 'list' | 'new' | 'edit' | 'class';
 
         <div class="ts-main">
           @if (current(); as s) {
-            <app-teaching-slide [deck]="d" [index]="selected()" [academyName]="academyName()" [logoUrl]="logoUrl()" />
+            <app-teaching-slide [deck]="d" [index]="selected()" [academyName]="academyName()" [logoUrl]="logoUrl()" [revealed]="true" />
 
             @if (d.canEdit) {
             <section class="surface ts-fields">
@@ -386,8 +397,14 @@ type View = 'list' | 'new' | 'edit' | 'class';
                 @if ((s.options?.length ?? 0) < 6) { <button type="button" class="text-button" (click)="addOption()">＋ Option</button> }
               }
               @if (s.type !== 'title' && s.type !== 'blank') {
-                <label for="ts-a">{{ s.type === 'points' ? 'Your notes' : 'Your answer / explanation' }} <span class="muted">(private: presenter notes only)</span></label>
+                <label for="ts-a">{{ s.type === 'points' ? 'Your notes' : 'Answer / explanation' }} <span class="muted">{{ answerNote(s) }}</span></label>
                 <textarea id="ts-a" rows="4" [ngModel]="s.answer" (ngModelChange)="update({ answer: $event })"></textarea>
+                @if (s.type !== 'points') {
+                  <label for="ts-show">Where the answer shows</label>
+                  <select id="ts-show" [ngModel]="s.show ?? 'hidden'" (ngModelChange)="update({ show: $event })">
+                    @for (o of slideShows; track o.value) { <option [value]="o.value">{{ o.label }}: {{ o.blurb }}</option> }
+                  </select>
+                }
               }
               <div class="ts-slide-actions">
                 <button type="button" class="secondary" [disabled]="selected() === 0" (click)="move(-1)">↑ Move up</button>
@@ -590,6 +607,8 @@ export class TeachingStudioComponent {
   protected readonly confirmDelete = signal('');
   protected readonly file = signal<{ name: string; dataUrl: string } | null>(null);
   protected form: NewForm = blankForm();
+  protected readonly deckStyles = DECK_STYLES;
+  protected readonly slideShows = SLIDE_SHOWS;
   protected settings: { defaultTier: AiTierKey; teacherMonthlyCap: number | null } = { defaultTier: 'balanced', teacherMonthlyCap: null };
   protected readonly settingsOpen = signal(false);
   /** Credits each model would use for the notes on screen. */
@@ -712,6 +731,7 @@ export class TeachingStudioComponent {
   }
 
   protected formSubjectChanged(): void {
+    this.form.style = this.options()?.subjects.find(x => x.id === this.form.subjectId)?.deckStyle ?? 'mixed';
     this.form.chapterId = '';
     this.loadFormChapters();
   }
@@ -834,6 +854,8 @@ export class TeachingStudioComponent {
   /** A new presentation, for a chapter when started from the library. */
   protected startNew(preset?: Partial<NewForm>): void {
     this.form = { ...blankForm(), useAi: this.aiLeft(), tier: this.pickTier(), ...preset };
+    const subjectStyle = this.options()?.subjects.find(x => x.id === this.form.subjectId)?.deckStyle;
+    if (subjectStyle && !preset?.style) this.form.style = subjectStyle;
     this.formChapters.set([]);
     this.loadFormChapters();
     this.file.set(null);
@@ -895,8 +917,9 @@ export class TeachingStudioComponent {
     this.error.set('');
     const body = {
       ...this.form, courseId: this.form.courseId || null, subjectId: this.form.subjectId || null, chapterId: this.form.chapterId || null,
-      fileName: this.file()?.name, fileDataUrl: this.file()?.dataUrl,
+      fileName: this.file()?.name, fileDataUrl: this.file()?.dataUrl, style: this.form.style,
     };
+    const upload = this.file();
     this.api.post<{ deck: TeachingDeck; note: string | null; parts: number; credits: number | null }>('teaching/decks', body).subscribe({
       next: r => {
         this.busy.set(false);
@@ -906,6 +929,7 @@ export class TeachingStudioComponent {
         this.notify.success(`${r.deck.slides.length} slides ready — review them, then present or download`);
         this.refresh();
         this.loadStatus();
+        if (upload && hasFigures(r.deck.slides)) void this.addFigures(r.deck, upload);
       },
       error: e => {
         this.busy.set(false);
@@ -916,6 +940,25 @@ export class TeachingStudioComponent {
         } else this.error.set(errorMessage(e));
       },
     });
+  }
+
+  /**
+   * Cuts the diagrams the AI found out of the uploaded PDF or photo and puts them on their slides, then saves.
+   * Slides whose figure cannot be cut keep their text; the teacher can add a picture by hand.
+   */
+  private async addFigures(deck: TeachingDeck, upload: { name: string; dataUrl: string }): Promise<void> {
+    const working = 'Adding the diagrams from your file…';
+    const without = (n: string) => n.replace(working, '').trim();
+    this.note.update(n => [n, working].filter(Boolean).join(' '));
+    try {
+      const { slides, added } = await cutFigures(deck.slides, upload.dataUrl, upload.name);
+      this.note.update(without);
+      if (!added || this.deck()?.id !== deck.id || this.dirty()) return;
+      this.deck.set({ ...deck, slides });
+      this.save(() => this.note.update(n => [n, `Added ${added} diagram${added === 1 ? '' : 's'} from your file.`].filter(Boolean).join(' ')));
+    } catch {
+      this.note.update(n => [without(n), 'The diagrams could not be cut from the file; add pictures to those slides by hand.'].filter(Boolean).join(' '));
+    }
   }
 
   protected open(id: string): void {
@@ -966,6 +1009,13 @@ export class TeachingStudioComponent {
 
   private setSlides(slides: TeachingSlide[]): void {
     this.patch({ slides });
+  }
+
+  protected answerNote(s: TeachingSlide): string {
+    if (s.type === 'points') return '(private: presenter notes only)';
+    if (s.show === 'always') return '(on the slide and in your notes)';
+    if (s.show === 'click') return '(on the slide after a click, and in your notes)';
+    return '(private: your notes and phone only)';
   }
 
   protected update(change: Partial<TeachingSlide>): void {
@@ -1215,10 +1265,11 @@ interface NewForm {
   courseId: string;
   subjectId: string;
   chapterId: string;
+  style: DeckStyle;
 }
 
 function blankForm(): NewForm {
-  return { title: '', subject: '', className: '', notes: '', useAi: true, tier: 'balanced', courseId: '', subjectId: '', chapterId: '' };
+  return { title: '', subject: '', className: '', notes: '', useAi: true, tier: 'balanced', courseId: '', subjectId: '', chapterId: '', style: 'mixed' };
 }
 
 /**

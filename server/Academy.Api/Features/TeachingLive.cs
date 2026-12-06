@@ -13,7 +13,7 @@ namespace Academy.Api.Features;
 /// Where a live presentation is: the slide on the board (0 is the cover), whether the board is blanked, how many times
 /// the ink was cleared from the phone, and how many boards and phone remotes are connected.
 /// </summary>
-public sealed record LiveState(int Slide, bool Blank, int ClearCount, int Boards, int Remotes);
+public sealed record LiveState(int Slide, bool Blank, int ClearCount, int Boards, int Remotes, bool Revealed = false);
 
 /// <summary>
 /// Keeps a teacher's board and their phone in step while presenting. Each teacher presenting a deck has a room;
@@ -29,10 +29,12 @@ public sealed class TeachingLiveHub
         public int Slide;
         public bool Blank;
         public int ClearCount;
+        /// <summary>The answer of a show-on-click slide is on the board.</summary>
+        public bool Revealed;
         public DateTime TouchedUtc = DateTime.UtcNow;
         public readonly List<(Channel<LiveState> Channel, bool Remote)> Listeners = [];
 
-        public LiveState Snapshot() => new(Slide, Blank, ClearCount, Listeners.Count(l => !l.Remote), Listeners.Count(l => l.Remote));
+        public LiveState Snapshot() => new(Slide, Blank, ClearCount, Listeners.Count(l => !l.Remote), Listeners.Count(l => l.Remote), Revealed);
 
         public void Broadcast()
         {
@@ -69,19 +71,26 @@ public sealed class TeachingLiveHub
 
     /// <summary>
     /// Applies a command from the board or the phone: "goto" (with a slide), "next", "prev", "blank" (on, off, or
-    /// toggle without a value) or "clear" (wipe the ink on the current slide). Null for an unknown command.
+    /// toggle without a value), "clear" (wipe the ink on the current slide) or "reveal" (show or hide a show-on-click
+    /// answer). On a show-on-click slide "next" first reveals the answer and "prev" first hides it, so a clicker or the
+    /// phone steps through the answer like any slide. Null for an unknown command.
     /// </summary>
-    public LiveState? Command(Guid userId, Guid deckId, string? action, int? slide, bool? blank, int slideCount)
+    public LiveState? Command(Guid userId, Guid deckId, string? action, int? slide, bool? blank, IReadOnlyList<TeachingSlide> slides)
     {
         var room = rooms.GetOrAdd((userId, deckId), _ => new Room());
         lock (room)
         {
-            var last = Math.Max(0, slideCount - 1);
+            // The cover is slide 0, so a deck of n slides presents n + 1.
+            var last = slides.Count;
+            bool ClickHere() => room.Slide >= 1 && room.Slide <= slides.Count && slides[room.Slide - 1].Show == "click";
             switch (action)
             {
-                case "goto" when slide is { } s: room.Slide = Math.Clamp(s, 0, last); room.Blank = false; break;
-                case "next": room.Slide = Math.Min(last, room.Slide + 1); room.Blank = false; break;
-                case "prev": room.Slide = Math.Max(0, room.Slide - 1); room.Blank = false; break;
+                case "goto" when slide is { } s: room.Slide = Math.Clamp(s, 0, last); room.Blank = false; room.Revealed = false; break;
+                case "next" when ClickHere() && !room.Revealed: room.Revealed = true; room.Blank = false; break;
+                case "next": room.Slide = Math.Min(last, room.Slide + 1); room.Blank = false; room.Revealed = false; break;
+                case "prev" when room.Revealed: room.Revealed = false; room.Blank = false; break;
+                case "prev": room.Slide = Math.Max(0, room.Slide - 1); room.Blank = false; room.Revealed = false; break;
+                case "reveal": room.Revealed = ClickHere() && (blank ?? !room.Revealed); break;
                 case "blank": room.Blank = blank ?? !room.Blank; break;
                 case "clear": room.ClearCount++; break;
                 default: return null;
@@ -178,8 +187,7 @@ public static class TeachingLiveEndpoints
         if (user.UserId is not { } userId) return Results.NotFound();
         var json = await TeachingStudio.Visible(db, user).Where(d => d.Id == id).Select(d => d.SlidesJson).FirstOrDefaultAsync(ct);
         if (json is null) return Results.NotFound();
-        // The cover is slide 0, so a deck of n slides presents n + 1.
-        var state = hub.Command(userId, id, command.Action, command.Slide, command.Blank, TeachingStudio.Slides(json).Count + 1);
+        var state = hub.Command(userId, id, command.Action, command.Slide, command.Blank, TeachingStudio.Slides(json));
         return state is null ? ApiResults.Bad("Unknown command.") : Results.Ok(state);
     }
 }

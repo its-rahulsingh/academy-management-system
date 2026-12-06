@@ -36,7 +36,7 @@ const SAVE_AFTER_MS = 1500;
     @if (deck(); as d) {
       <div class="tp-stage">
         <div class="tp-frame" #frame>
-          <app-teaching-slide [deck]="d" [index]="slide() - 1" [academyName]="academyName()" [logoUrl]="logoUrl()" [flat]="true" />
+          <app-teaching-slide [deck]="d" [index]="slide() - 1" [academyName]="academyName()" [logoUrl]="logoUrl()" [flat]="true" [revealed]="revealed()" />
           <canvas #ink class="tp-ink" [class.drawing]="tool() !== 'off'" [class.erasing]="tool() === 'eraser'"
             (pointerdown)="down($event)" (pointermove)="move($event)" (pointerup)="up()" (pointercancel)="up()" (pointerleave)="up()"
             aria-label="Writing area"></canvas>
@@ -45,9 +45,15 @@ const SAVE_AFTER_MS = 1500;
       </div>
 
       <div class="tp-bar" role="toolbar" aria-label="Presentation controls">
-        <button type="button" (click)="go(slide() - 1)" [disabled]="slide() === 0" aria-label="Previous slide" title="Previous (←)">◀</button>
+        <button type="button" (click)="back()" [disabled]="slide() === 0 && !revealed()" aria-label="Previous slide" title="Previous (←)">◀</button>
         <span class="tp-count">{{ slide() + 1 }} / {{ total() }}</span>
-        <button type="button" (click)="go(slide() + 1)" [disabled]="slide() >= total() - 1" aria-label="Next slide" title="Next (→)">▶</button>
+        <button type="button" (click)="forward()" [disabled]="slide() >= total() - 1 && !canReveal()" [attr.aria-label]="canReveal() ? 'Show the answer' : 'Next slide'"
+          [title]="canReveal() ? 'Show the answer (→)' : 'Next (→)'">▶</button>
+        @if (clickSlide()) {
+          <button type="button" class="tp-reveal" (click)="toggleReveal()" [attr.aria-pressed]="revealed()" title="Show or hide the answer (a)">
+            {{ revealed() ? 'Hide answer' : 'Show answer' }}
+          </button>
+        }
         <span class="tp-sep" aria-hidden="true"></span>
         @for (c of colors(); track c) {
           <button type="button" class="tp-color" [style.--ink]="c" [class.active]="tool() === 'pen' && color() === c"
@@ -110,6 +116,14 @@ export class TeachingPresentComponent {
   /** 0 is the cover; slide k shows the deck's slide k - 1. */
   protected readonly slide = signal(0);
   protected readonly blank = signal(false);
+  /** The answer of a show-on-click slide is on the board. */
+  protected readonly revealed = signal(false);
+  /** The slide on the board shows its answer after a click. */
+  protected readonly clickSlide = computed(() => {
+    const s = this.deck()?.slides[this.slide() - 1];
+    return !!s && s.show === 'click' && !!s.answer?.trim();
+  });
+  protected readonly canReveal = computed(() => this.clickSlide() && !this.revealed());
   protected readonly tool = signal<Tool>('pen');
   protected readonly color = signal(DARK_INK[0]);
   protected readonly inkCount = signal(0);
@@ -205,8 +219,32 @@ export class TeachingPresentComponent {
     if (next === this.slide() && !this.blank()) return;
     this.slide.set(next);
     this.blank.set(false);
+    this.revealed.set(false);
     this.lastLocalMove = Date.now();
     this.link.send('goto', { slide: next });
+  }
+
+  /** Next: on a show-on-click slide the first press shows the answer, the next one moves on. */
+  protected forward(): void {
+    if (this.canReveal()) this.setReveal(true);
+    else this.go(this.slide() + 1);
+  }
+
+  /** Back: hides a revealed answer first. */
+  protected back(): void {
+    if (this.revealed()) this.setReveal(false);
+    else this.go(this.slide() - 1);
+  }
+
+  protected toggleReveal(): void {
+    if (this.clickSlide()) this.setReveal(!this.revealed());
+  }
+
+  private setReveal(on: boolean): void {
+    this.revealed.set(on);
+    this.blank.set(false);
+    this.lastLocalMove = Date.now();
+    this.link.send('reveal', { blank: on });
   }
 
   /**
@@ -229,6 +267,7 @@ export class TeachingPresentComponent {
   private follow(n: number): void {
     if (!this.deck()) return;
     this.slide.set(Math.max(0, Math.min(this.total() - 1, n)));
+    this.revealed.set(this.link.state()?.revealed ?? false);
   }
 
   protected toggleBlank(): void {
@@ -412,10 +451,10 @@ export class TeachingPresentComponent {
       return;
     }
     const actions: Record<string, () => void> = {
-      ArrowRight: () => this.go(this.slide() + 1), ArrowDown: () => this.go(this.slide() + 1), PageDown: () => this.go(this.slide() + 1),
-      ' ': () => this.go(this.slide() + 1), Enter: () => this.go(this.slide() + 1),
-      ArrowLeft: () => this.go(this.slide() - 1), ArrowUp: () => this.go(this.slide() - 1), PageUp: () => this.go(this.slide() - 1),
-      Backspace: () => this.go(this.slide() - 1),
+      ArrowRight: () => this.forward(), ArrowDown: () => this.forward(), PageDown: () => this.forward(),
+      ' ': () => this.forward(), Enter: () => this.forward(),
+      ArrowLeft: () => this.back(), ArrowUp: () => this.back(), PageUp: () => this.back(),
+      Backspace: () => this.back(), a: () => this.toggleReveal(),
       Home: () => this.go(0), End: () => this.go(this.total() - 1),
       b: () => this.toggleBlank(), '.': () => this.toggleBlank(),
       p: () => this.pick('pen'), h: () => this.pick('highlighter'), e: () => this.pick('eraser'),

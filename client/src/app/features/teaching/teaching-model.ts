@@ -2,16 +2,50 @@
 
 export type SlideType = 'title' | 'points' | 'question' | 'mcq' | 'numerical' | 'derivation' | 'concept' | 'diagram' | 'blank';
 export type SlideSpace = 'small' | 'medium' | 'large';
+/** Where the answer appears: only for the teacher (board space on the slide), on the slide after a click, or always on it. */
+export type SlideShow = 'hidden' | 'click' | 'always';
+
+/** Where the AI found the slide's figure in the uploaded PDF or photo: page (1 = first) and box as fractions of the page. */
+export interface SlideFigure {
+  page: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
 
 export interface TeachingSlide {
   type: SlideType;
   question: string;
   options?: string[] | null;
-  /** Private to the teacher: goes into the PowerPoint's presenter notes, never onto the slide. */
+  /** The answer or explanation. Always in the presenter notes; on the slide too when {@link show} says so. */
   answer: string;
   space: SlideSpace;
   /** A picture on the slide (a diagram, a figure), as a data: URL. */
   image?: string | null;
+  show?: SlideShow;
+  /** Set by the AI for uploaded PDFs and photos until the figure is cut out into {@link image}. */
+  figure?: SlideFigure | null;
+}
+
+export type DeckStyle = 'teach' | 'practice' | 'mixed';
+
+export const DECK_STYLES: { value: DeckStyle; label: string; blurb: string }[] = [
+  { value: 'teach', label: 'Teach', blurb: 'Explanations and diagrams on the slides, like a school presentation, with quick checks.' },
+  { value: 'mixed', label: 'Teach, then practise', blurb: 'Each topic explained on the slides, then its questions.' },
+  { value: 'practice', label: 'Practice', blurb: 'Questions to solve on the board; answers stay with the teacher.' },
+];
+
+export const SLIDE_SHOWS: { value: SlideShow; label: string; blurb: string }[] = [
+  { value: 'always', label: 'On the slide', blurb: 'The class reads it on the slide.' },
+  { value: 'click', label: 'On the slide after a click', blurb: 'The question first; the next click shows the answer.' },
+  { value: 'hidden', label: 'Only for me', blurb: 'In your notes and phone; the slide keeps space for the board.' },
+];
+
+/** Whether the answer is on the slide right now. */
+export function answerShown(slide: TeachingSlide, revealed: boolean): boolean {
+  if (!slide.answer?.trim() || slide.type === 'title' || slide.type === 'blank' || slide.type === 'points') return false;
+  return slide.show === 'always' || (slide.show === 'click' && revealed);
 }
 
 export interface TeachingDeck {
@@ -95,7 +129,7 @@ export interface TeachingLibrary {
 /** Courses with their subjects, and subjects with their format: for linking a deck. */
 export interface TeachingOptions {
   courses: { id: string; name: string; subjectIds: string[] }[];
-  subjects: { id: string; name: string; slideFormat: SlideFormat }[];
+  subjects: { id: string; name: string; slideFormat: SlideFormat; deckStyle?: DeckStyle }[];
 }
 
 /** What a slide needs to be drawn: the deck's look and its slides. */
@@ -263,6 +297,8 @@ export async function slideImage(file: File): Promise<string> {
 export interface LiveState {
   slide: number;
   blank: boolean;
+  /** A show-on-click slide's answer is on the board. */
+  revealed?: boolean;
   clearCount: number;
   boards: number;
   remotes: number;

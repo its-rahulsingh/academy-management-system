@@ -534,7 +534,7 @@ public sealed class TeachingStudioTests(AppFactory factory)
         Assert.True(board.Reader.TryRead(out var withPhone));
         Assert.Equal(1, withPhone.Remotes);
 
-        hub.Command(user, deck, "next", null, null, slideCount: 3);
+        hub.Command(user, deck, "next", null, null, TwoSlides);
         Assert.True(phone.Reader.TryRead(out _)); // its own join
         Assert.True(phone.Reader.TryRead(out var fromBoard));
         Assert.Equal(1, fromBoard.Slide);
@@ -543,6 +543,27 @@ public sealed class TeachingStudioTests(AppFactory factory)
         Assert.True(board.Reader.TryRead(out _)); // the "next"
         Assert.True(board.Reader.TryRead(out var gone));
         Assert.Equal(0, gone.Remotes);
-        Assert.Equal(1, hub.Command(Guid.NewGuid(), deck, "next", null, null, 3)!.Slide); // a separate room
+        Assert.Equal(1, hub.Command(Guid.NewGuid(), deck, "next", null, null, TwoSlides)!.Slide); // a separate room
+    }
+
+    private static readonly List<TeachingSlide> TwoSlides = [new("concept", "One", Answer: "a"), new("concept", "Two", Answer: "b")];
+
+    [Fact]
+    public void A_show_on_click_slide_reveals_its_answer_before_moving_on()
+    {
+        var hub = new TeachingLiveHub();
+        var (user, deck) = (Guid.NewGuid(), Guid.NewGuid());
+        List<TeachingSlide> slides = [new("mcq", "Pick one", ["a", "b"], "a", Show: "click"), new("concept", "Next", Answer: "x", Show: "always")];
+
+        var cover = hub.Command(user, deck, "next", null, null, slides)!;          // cover -> slide 1, answer hidden
+        Assert.Equal((1, false), (cover.Slide, cover.Revealed));
+        var reveal = hub.Command(user, deck, "next", null, null, slides)!;         // same slide, answer shown
+        Assert.Equal((1, true), (reveal.Slide, reveal.Revealed));
+        var hide = hub.Command(user, deck, "prev", null, null, slides)!;           // back hides it first
+        Assert.Equal((1, false), (hide.Slide, hide.Revealed));
+        hub.Command(user, deck, "next", null, null, slides);
+        var moved = hub.Command(user, deck, "next", null, null, slides)!;          // then on to slide 2
+        Assert.Equal((2, false), (moved.Slide, moved.Revealed));
+        Assert.False(hub.Command(user, deck, "reveal", null, true, slides)!.Revealed); // nothing to reveal on an "always" slide
     }
 }

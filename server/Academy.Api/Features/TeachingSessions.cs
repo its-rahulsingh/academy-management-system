@@ -170,7 +170,7 @@ public static partial class TeachingSessions
             .FirstOrDefaultAsync(s => s.Id == sid && s.DeckId == id && s.Shared, ct);
         if (session is null || Snapshot(session.SnapshotJson) is not { } snapshot) return Results.NotFound();
         // As with the deck itself, the teacher's answers stay private unless they chose to share them.
-        if (!deck.ShareAnswers) snapshot = snapshot with { Slides = snapshot.Slides.Select(s => s with { Answer = "" }).ToList() };
+        if (!deck.ShareAnswers) snapshot = snapshot with { Slides = TeachingStudio.WithoutPrivateAnswers(snapshot.Slides) };
         return Results.Ok(new
         {
             session = new { session.Id, session.Title, session.CreatedAtUtc, session.InkSlides },

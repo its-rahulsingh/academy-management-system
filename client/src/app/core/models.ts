@@ -170,6 +170,8 @@ export interface Subject extends SubjectRef {
   slideFormat: 'numericals' | 'diagrams' | 'theory';
   /** The academy's own instructions for this subject's slides. */
   slideGuide: string;
+  /** What the subject's presentations are for, by default: explaining, practising, or both. */
+  deckStyle?: 'teach' | 'practice' | 'mixed';
   courses: number;
   faculty: number;
   tests: number;

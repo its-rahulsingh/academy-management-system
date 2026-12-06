@@ -52,6 +52,7 @@ internal sealed class SubjectConfiguration : IEntityTypeConfiguration<Subject>
         e.Property(x => x.Code).HasMaxLength(Subject.MaxCodeLength);
         e.Property(x => x.SlideFormat).HasMaxLength(20);
         e.Property(x => x.SlideGuide).HasMaxLength(Subject.MaxSlideGuideLength);
+        e.Property(x => x.DeckStyle).HasMaxLength(20).HasDefaultValue(DeckStyles.Mixed);
     }
 }
 

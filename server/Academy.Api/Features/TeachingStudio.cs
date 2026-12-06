@@ -17,13 +17,23 @@ using Microsoft.EntityFrameworkCore;
 namespace Academy.Api.Features;
 
 /// <summary>One slide: a question as it is written on the board, with the teacher's private answer.</summary>
+/// <param name="Show">
+/// Where the answer appears: <c>hidden</c> (only the teacher's notes and phone; the slide keeps space to work on the
+/// board), <c>click</c> (on the slide after a click) or <c>always</c> (on the slide from the start, no board space).
+/// </param>
+/// <param name="Figure">Where the AI found this slide's figure in the uploaded PDF or photo; the browser cuts it out into <see cref="Image"/>.</param>
 public sealed record TeachingSlide(
     string Type,
     string Question,
     List<string>? Options = null,
     string Answer = "",
     string Space = "medium",
-    string? Image = null);
+    string? Image = null,
+    string Show = "hidden",
+    SlideFigure? Figure = null);
+
+/// <summary>A figure on a page of the uploaded notes: the page (1 = first; always 1 for a photo) and its box as fractions of the page.</summary>
+public sealed record SlideFigure(int Page, double Left, double Top, double Width, double Height);
 
 /// <summary>
 /// Teaching Studio: a teacher pastes or uploads chapter notes and gets classroom slides, one question per slide,
@@ -43,11 +53,19 @@ public static class TeachingStudio
 
     public static readonly string[] SlideTypes = ["title", "question", "mcq", "numerical", "derivation", "concept", "diagram", "points", "blank"];
     public static readonly string[] Spaces = ["small", "medium", "large"];
+    public static readonly string[] Shows = ["hidden", "click", "always"];
+
+    /// <summary>
+    /// The slides for students when the teacher keeps answers private: explanations printed on the slide ("always")
+    /// stay, since they are part of what was taught; the rest are removed.
+    /// </summary>
+    public static List<TeachingSlide> WithoutPrivateAnswers(IEnumerable<TeachingSlide> slides) =>
+        slides.Select(s => s.Show == "always" ? s : s with { Answer = "" }).ToList();
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
     public sealed record ConvertRequest(
         string? Title, string? Subject, string? ClassName, string? Notes, string? FileName, string? FileDataUrl, bool UseAi = true,
-        string? Tier = null, Guid? CourseId = null, Guid? SubjectId = null, Guid? ChapterId = null);
+        string? Tier = null, Guid? CourseId = null, Guid? SubjectId = null, Guid? ChapterId = null, string? Style = null);
 
     public sealed record SaveRequest(
         string? Title, string? Subject, string? ClassName, string? Pattern, string? Accent, string? Theme, List<TeachingSlide>? Slides,
@@ -244,7 +262,7 @@ public static class TeachingStudio
             SubjectIds = db.CourseSubjects.Where(l => l.CourseId == c.Id).Select(l => l.SubjectId).ToList()
         }).ToListAsync(ct);
         var subjects = await db.Subjects.AsNoTracking().Where(s => s.Active).OrderBy(s => s.Name)
-            .Select(s => new { s.Id, s.Name, s.SlideFormat }).ToListAsync(ct);
+            .Select(s => new { s.Id, s.Name, s.SlideFormat, s.DeckStyle }).ToListAsync(ct);
         return Results.Ok(new { courses, subjects });
     }
 
@@ -369,6 +387,8 @@ public static class TeachingStudio
         if (!Validate.Name(request.Subject, 80)) return ApiResults.Bad("Enter the subject.");
         var format = linkedSubject?.SlideFormat ?? SlideFormats.Guess(request.Subject!);
         var guide = linkedSubject?.SlideGuide ?? "";
+        if (request.Style is { } chosen && !DeckStyles.All.Contains(chosen)) return ApiResults.Bad("Choose how the slides should teach.");
+        var style = request.Style ?? linkedSubject?.DeckStyle ?? DeckStyles.Mixed;
 
         NotesFile? file = null;
         if (!string.IsNullOrWhiteSpace(request.FileDataUrl))
@@ -407,7 +427,7 @@ public static class TeachingStudio
                 UsageTracker.Tag(http, "Teaching studio (AI)");
                 try
                 {
-                    var made = await ai.ConvertAsync(catalog.Model(tier), request.Subject!.Trim(), request.ClassName?.Trim() ?? "", request.Title!.Trim(), text, file, format, guide, ct);
+                    var made = await ai.ConvertAsync(catalog.Model(tier), request.Subject!.Trim(), request.ClassName?.Trim() ?? "", request.Title!.Trim(), text, file, format, guide, style, ct);
                     charged = await credits.ChargeAsync(hold.HoldId!.Value, tier, made.Usage, catalog, CancellationToken.None);
                     slides = made.Slides;
                     parts = made.Parts;
@@ -439,7 +459,7 @@ public static class TeachingStudio
                 return ApiResults.Bad(ai.Enabled
                     ? note ?? "This file needs the AI converter. Try again, or paste the notes as text."
                     : "PDFs and photos need the AI converter, which is not set up yet. Paste the notes as text or upload a Word file.");
-            slides = NotesRules.Convert(text, format);
+            slides = NotesRules.Convert(text, format, style);
         }
         if (slides.Count == 0) return ApiResults.Bad("No questions or content were found in these notes.");
 
@@ -624,7 +644,7 @@ public static class TeachingStudio
         {
             d.Id, d.Title, d.Subject, d.ClassName, d.Pattern, d.Accent, d.Theme, d.ShareAnswers, d.PublishedAtUtc, d.UpdatedAtUtc,
             // The teacher's answers stay private unless they chose to share them.
-            slides = d.ShareAnswers ? slides : slides.Select(s => s with { Answer = "" }).ToList(),
+            slides = d.ShareAnswers ? slides : WithoutPrivateAnswers(slides),
             // Classes the teacher shared: the slides as taught, with what they wrote on them.
             classes
         });
@@ -653,7 +673,19 @@ public static class TeachingStudio
         s.Options is { Count: > 0 } o ? o.Where(x => !string.IsNullOrWhiteSpace(x)).Take(6).Select(x => Cut(x, 300)).ToList() : null,
         Cut(s.Answer, 4000),
         Spaces.Contains(s.Space) ? s.Space : "medium",
-        IsPicture(s.Image) ? s.Image : null);
+        IsPicture(s.Image) ? s.Image : null,
+        Shows.Contains(s.Show) && s.Type is not ("title" or "blank") ? s.Show : "hidden",
+        // Once the picture is cut out the place is no longer needed; a box off the page is dropped.
+        IsPicture(s.Image) ? null : CleanFigure(s.Figure));
+
+    private static SlideFigure? CleanFigure(SlideFigure? f)
+    {
+        if (f is null || f.Page < 1 || f.Page > 2000) return null;
+        double Clip(double v) => double.IsFinite(v) ? Math.Clamp(v, 0, 1) : 0;
+        var (left, top) = (Clip(f.Left), Clip(f.Top));
+        var (width, height) = (Math.Min(Clip(f.Width), 1 - left), Math.Min(Clip(f.Height), 1 - top));
+        return width < 0.03 || height < 0.03 ? null : new SlideFigure(f.Page, Math.Round(left, 4), Math.Round(top, 4), Math.Round(width, 4), Math.Round(height, 4));
+    }
 
     /// <summary>A PNG, JPEG or WebP picture as a base64 data URL, within the size limit.</summary>
     private static bool IsPicture(string? image) =>
@@ -777,11 +809,30 @@ public static partial class NotesRules
     /// Finds the questions in the notes. For a theory subject, passages that are not questions become key-point
     /// slides for the class to read; for numerical and diagram subjects they stay prompts to work on the board.
     /// </summary>
-    public static List<TeachingSlide> Convert(string notes, string format = SlideFormats.Numericals)
+    public static List<TeachingSlide> Convert(string notes, string format = SlideFormats.Numericals, string style = DeckStyles.Practice)
     {
         var lines = notes.Replace("\r\n", "\n").Split('\n');
         var hasQuestions = lines.Count(l => QuestionStart().IsMatch(l)) >= 2;
-        return hasQuestions ? ByQuestions(lines) : ByParagraphs(lines, format == SlideFormats.Theory);
+        // Numbered questions are practice material: in a mixed deck the rules cannot tell which are explanations,
+        // so their answers stay with the teacher (MCQs still reveal on a click).
+        var effective = hasQuestions && style == DeckStyles.Mixed ? DeckStyles.Practice : style;
+        return WithShow(hasQuestions ? ByQuestions(lines) : ByParagraphs(lines, format == SlideFormats.Theory), effective);
+    }
+
+    /// <summary>
+    /// Where each slide's answer appears, by the deck's style: when teaching, explanations are on the slide and quick
+    /// checks are revealed with a click; when practising, answers stay with the teacher.
+    /// </summary>
+    public static List<TeachingSlide> WithShow(List<TeachingSlide> slides, string style) =>
+        slides.Select(s => s with { Show = DefaultShow(s, style) }).ToList();
+
+    public static string DefaultShow(TeachingSlide s, string style)
+    {
+        if (s.Type is "title" or "blank" or "points" || s.Answer.Trim().Length == 0) return "hidden";
+        if (s.Type == "mcq") return "click";
+        if (style == DeckStyles.Practice) return "hidden";
+        if (style == DeckStyles.Teach) return s.Type is "numerical" or "derivation" ? "click" : "always";
+        return s.Type is "concept" or "diagram" ? "always" : "hidden";
     }
 
     private sealed class Draft

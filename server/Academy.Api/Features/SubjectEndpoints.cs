@@ -9,7 +9,8 @@ namespace Academy.Api.Features;
 /// <summary>The academy's subject master. Subjects are linked to courses and faculty, and every test is set in one.</summary>
 public static class SubjectEndpoints
 {
-    public sealed record SubjectRequest(string? Name, string? Code, bool Active = true, string? SlideFormat = null, string? SlideGuide = null);
+    public sealed record SubjectRequest(
+        string? Name, string? Code, bool Active = true, string? SlideFormat = null, string? SlideGuide = null, string? DeckStyle = null);
 
     public static void MapSubjectEndpoints(this RouteGroupBuilder academy)
     {
@@ -24,7 +25,7 @@ public static class SubjectEndpoints
             .OrderBy(s => s.Name)
             .Select(s => new
             {
-                s.Id, s.Name, s.Code, s.Active, s.SlideFormat, s.SlideGuide,
+                s.Id, s.Name, s.Code, s.Active, s.SlideFormat, s.SlideGuide, s.DeckStyle,
                 Courses = db.CourseSubjects.Count(c => c.SubjectId == s.Id),
                 Faculty = db.FacultySubjects.Count(f => f.SubjectId == s.Id),
                 Tests = db.Tests.Count(t => t.SubjectId == s.Id)
@@ -36,6 +37,7 @@ public static class SubjectEndpoints
         if (!Validate.Name(request.Name, Subject.MaxNameLength)) return "Enter the subject name.";
         if ((request.Code ?? "").Trim().Length > Subject.MaxCodeLength) return $"Keep the code to {Subject.MaxCodeLength} characters.";
         if (request.SlideFormat is { } f && !SlideFormats.All.Contains(f)) return "Choose the slide format.";
+        if (request.DeckStyle is { } st && !DeckStyles.All.Contains(st)) return "Choose how this subject's slides teach.";
         if ((request.SlideGuide ?? "").Trim().Length > Subject.MaxSlideGuideLength) return $"Keep the slide instructions to {Subject.MaxSlideGuideLength} characters.";
         return null;
     }
@@ -53,7 +55,8 @@ public static class SubjectEndpoints
         {
             Name = name, Code = Validate.Text(request.Code, Subject.MaxCodeLength).ToUpperInvariant(), Active = request.Active,
             SlideFormat = request.SlideFormat ?? SlideFormats.Guess(name),
-            SlideGuide = Validate.Text(request.SlideGuide, Subject.MaxSlideGuideLength)
+            SlideGuide = Validate.Text(request.SlideGuide, Subject.MaxSlideGuideLength),
+            DeckStyle = request.DeckStyle ?? DeckStyles.Mixed
         };
         db.Subjects.Add(subject);
         return await SaveAsync(db, Results.Created($"/api/subjects/{subject.Id}", new { subject.Id }), ct);
@@ -73,6 +76,7 @@ public static class SubjectEndpoints
         subject.Active = request.Active;
         if (request.SlideFormat is { } format) subject.SlideFormat = format;
         if (request.SlideGuide is not null) subject.SlideGuide = Validate.Text(request.SlideGuide, Subject.MaxSlideGuideLength);
+        if (request.DeckStyle is { } style) subject.DeckStyle = style;
         return await SaveAsync(db, Results.Ok(new { subject.Id }), ct);
     }
 

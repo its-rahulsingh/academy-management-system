@@ -149,7 +149,7 @@ export class StudentNotesComponent {
           <app-teaching-inked-slide [deck]="c.deck" [index]="-1" [academyName]="academyName()" [logoUrl]="logoUrl()" [strokes]="c.ink[0]" />
           @for (s of c.deck.slides; track $index; let i = $index) {
             <app-teaching-inked-slide [deck]="c.deck" [index]="i" [academyName]="academyName()" [logoUrl]="logoUrl()" [strokes]="c.ink[i + 1]" />
-            @if (s.answer) {
+            @if (s.answer && s.show !== 'always') {
               <details class="sn-answer"><summary>Show answer</summary><p>{{ s.answer }}</p></details>
             }
           }
@@ -159,7 +159,7 @@ export class StudentNotesComponent {
           <app-teaching-slide [deck]="n" [index]="-1" [academyName]="academyName()" [logoUrl]="logoUrl()" />
           @for (s of n.slides; track $index; let i = $index) {
             <app-teaching-slide [deck]="n" [index]="i" [academyName]="academyName()" [logoUrl]="logoUrl()" />
-            @if (s.answer) {
+            @if (s.answer && s.show !== 'always') {
               <details class="sn-answer"><summary>Show answer</summary><p>{{ s.answer }}</p></details>
             }
           }

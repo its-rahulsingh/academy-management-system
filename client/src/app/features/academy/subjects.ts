@@ -4,10 +4,10 @@ import { Api, FormState, Notify, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { Permission, Subject, SubjectRef } from '../../core/models';
 import { UI } from '../../shared/ui';
-import { SLIDE_FORMATS } from '../teaching/teaching-model';
+import { DECK_STYLES, SLIDE_FORMATS } from '../teaching/teaching-model';
 
 function blankSubject() {
-  return { id: '', name: '', code: '', active: true, slideFormat: '' as string, slideGuide: '' };
+  return { id: '', name: '', code: '', active: true, slideFormat: '' as string, slideGuide: '', deckStyle: 'mixed' as string };
 }
 
 /**
@@ -113,6 +113,13 @@ export class SubjectPickerComponent {
             <label class="choice"><input type="radio" name="slideFormat" value="" [(ngModel)]="model.slideFormat" /> <span><strong>Choose from the name</strong><small>Maths, Physics, Chemistry and Accounts get Numericals; Biology and Geography get Diagrams; others get Theory</small></span></label>
           }
         </fieldset>
+        <fieldset class="choice-group">
+          <legend>What the presentations are for, by default</legend>
+          @for (st of deckStyles; track st.value) {
+            <label class="choice"><input type="radio" name="deckStyle" [value]="st.value" [(ngModel)]="model.deckStyle" /> <span><strong>{{ st.label }}</strong><small>{{ st.blurb }}</small></span></label>
+          }
+        </fieldset>
+        <p class="helper">Teachers can still pick another for each presentation.</p>
         <label for="guide">Instructions for this subject's slides <span class="muted">(optional)</span></label>
         <textarea id="guide" rows="3" [(ngModel)]="model.slideGuide" maxlength="600" placeholder="e.g. Write every formula on its own line. End each chapter with 5 practice sums."></textarea>
         <p class="helper">The AI follows these when it makes slides for this subject. {{ 600 - model.slideGuide.length }} characters left.</p>
@@ -134,6 +141,7 @@ export class SubjectsComponent {
   protected readonly form = new FormState();
   protected model = blankSubject();
   protected readonly formats = SLIDE_FORMATS;
+  protected readonly deckStyles = DECK_STYLES;
 
   protected formatLabel(format: string): string {
     return SLIDE_FORMATS.find(f => f.value === format)?.label ?? 'Theory';
@@ -149,7 +157,7 @@ export class SubjectsComponent {
 
   protected open(s?: Subject): void {
     this.model = s
-      ? { id: s.id, name: s.name, code: s.code, active: s.active, slideFormat: s.slideFormat ?? 'theory', slideGuide: s.slideGuide ?? '' }
+      ? { id: s.id, name: s.name, code: s.code, active: s.active, slideFormat: s.slideFormat ?? 'theory', slideGuide: s.slideGuide ?? '', deckStyle: s.deckStyle ?? 'mixed' }
       : blankSubject();
     this.form.show();
   }
