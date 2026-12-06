@@ -53,6 +53,11 @@ public sealed class Tenant : Entity
     public string EmailSenderName { get; set; } = "";
     /// <summary>Where replies to the academy's emails go, usually its office inbox. Empty means no reply address.</summary>
     public string ReplyToEmail { get; set; } = "";
+    /// <summary>
+    /// The academy's own website, which carries our Login button. When set, account emails send people there to sign in,
+    /// so they get used to starting from the academy's site. Empty sends them to the academy's login link instead.
+    /// </summary>
+    public string WebsiteUrl { get; set; } = "";
 
     /// <summary>The AI model Teaching Studio starts with: quick, balanced or best.</summary>
     public string AiDefaultTier { get; set; } = "balanced";

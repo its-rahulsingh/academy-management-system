@@ -23,14 +23,28 @@ public static class AccountEmails
     private static async Task QueueAsync(
         AcademyDbContext db, EmailQueue email, string signInUrl, AppUser user, string password, bool isNewAccount, CancellationToken ct)
     {
-        var academy = await db.Tenants.AsNoTracking().Where(t => t.Id == user.TenantId).Select(t => new { t.Name, t.Code }).FirstOrDefaultAsync(ct);
+        var academy = await db.Tenants.AsNoTracking().Where(t => t.Id == user.TenantId)
+            .Select(t => new { t.Name, t.Code, t.WebsiteUrl }).FirstOrDefaultAsync(ct);
         if (academy is null) return;
 
+        var where = SignInLine(signInUrl, academy.Code, academy.WebsiteUrl);
         var (subject, body) = isNewAccount
-            ? EmailTemplates.Welcome(user.DisplayName, academy.Name, academy.Code, user.Email, password, signInUrl, WhatItIsFor(user.Role))
-            : EmailTemplates.PasswordSet(user.DisplayName, academy.Name, academy.Code, user.Email, password, signInUrl);
+            ? EmailTemplates.Welcome(user.DisplayName, academy.Name, academy.Code, user.Email, password, where, WhatItIsFor(user.Role))
+            : EmailTemplates.PasswordSet(user.DisplayName, academy.Name, academy.Code, user.Email, password, where);
         email.Enqueue(user.TenantId, user.Email, subject, body, isNewAccount ? "Welcome" : "PasswordSet");
     }
+
+    /// <summary>
+    /// Where people sign in: from the academy's own website (its Login button) when the academy has given it, so they
+    /// get used to starting there; otherwise the academy's own login link, with the code already filled in.
+    /// </summary>
+    public static string SignInUrl(string baseUrl, string code, string? website) =>
+        string.IsNullOrWhiteSpace(website) ? $"{baseUrl.TrimEnd('/')}/login/{Uri.EscapeDataString(code)}" : website;
+
+    public static string SignInLine(string baseUrl, string code, string website) =>
+        string.IsNullOrWhiteSpace(website)
+            ? $"Sign in at: {SignInUrl(baseUrl, code, website)}"
+            : $"Sign in from your academy's website: {website} (click Login there)";
 
     private static string WhatItIsFor(string role) => role switch
     {

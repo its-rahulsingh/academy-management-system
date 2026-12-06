@@ -43,6 +43,7 @@ internal sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         e.Property(x => x.CheckInSecret).HasMaxLength(64);
         e.Property(x => x.EmailSenderName).HasMaxLength(100);
         e.Property(x => x.ReplyToEmail).HasMaxLength(Columns.Email);
+        e.Property(x => x.WebsiteUrl).HasMaxLength(Features.BrandingEndpoints.MaxWebsiteLength);
         e.Property(x => x.AiDefaultTier).HasMaxLength(20);
     }
 }

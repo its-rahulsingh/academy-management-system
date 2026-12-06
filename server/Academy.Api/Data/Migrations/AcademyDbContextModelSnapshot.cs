@@ -2741,6 +2741,12 @@ namespace Academy.Api.Data.Migrations
                         .HasColumnType("character varying(120)")
                         .HasColumnName("tagline");
 
+                    b.Property<string>("WebsiteUrl")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("website_url");
+
                     b.HasKey("Id")
                         .HasName("pk_tenants");
 

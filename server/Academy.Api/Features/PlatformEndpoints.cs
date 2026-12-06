@@ -279,7 +279,7 @@ public static partial class PlatformEndpoints
         // Academies start their year in different months; the Super Admin can adjust these dates.
         db.AddRange(tenant, subscription, user, AcademicYear.DefaultFor(tenant.Id, today));
         var (subject, body) = EmailTemplates.Welcome(user.DisplayName, tenant.Name, tenant.Code, user.Email, admin.Password!,
-            AuthEndpoints.PublicBaseUrl(appOptions.Value, http), "You can manage everything in the academy, including its users and subscription.");
+            AccountEmails.SignInLine(AuthEndpoints.PublicBaseUrl(appOptions.Value, http), tenant.Code, tenant.WebsiteUrl), "You can manage everything in the academy, including its users and subscription.");
         email.Enqueue(tenant.Id, user.Email, subject, body, "Welcome");
 
         try

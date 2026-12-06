@@ -50,7 +50,7 @@ persistent); only PNG, JPEG and WebP are accepted, checked from the file's own b
 button code (`<a … target="_blank" class="btn">`, so it takes the website's own button style) and a QR code:
 
 - **Login**: `/login/<code>` opens the sign-in page with the academy code filled in and locked, the academy's logo and
-  name shown, and a "Sign in to a different academy" link. An unknown code says the link is not valid. `/login` stays
+  name shown. An unknown code says the link is not valid. `/login` stays
   the general page. Signing out, or a session ending, brings academy users back to their academy's link.
 - **Apply now**: `/apply/<code>`, the admission form.
 

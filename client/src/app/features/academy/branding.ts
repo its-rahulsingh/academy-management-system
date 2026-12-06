@@ -52,6 +52,36 @@ import { UI, readLogo } from '../../shared/ui';
       </div>
 
       <div class="email-identity">
+        <h3 class="section-title">Academy website</h3>
+        <p class="helper">
+          When this is filled in, account emails (new accounts and password resets) tell staff, faculty and students to sign in
+          from this website by clicking its <b>Login</b> button, so they get used to starting there.
+          Add the Login button to the website first (see <b>Buttons for your website</b>), then save the address here.
+        </p>
+        <div class="two-fields">
+          <div>
+            <label for="websiteUrl">Website address</label>
+            <input id="websiteUrl" type="url" [(ngModel)]="websiteUrl" maxlength="300" placeholder="e.g. https://youracademy.com" />
+          </div>
+          <div class="align-end">
+            @if (b.websiteUrl) {
+              <a class="secondary button-link" [href]="b.websiteUrl" target="_blank" rel="noopener">Open website ↗</a>
+            }
+          </div>
+        </div>
+        <p class="helper">
+          @if (websiteUrl.trim()) {
+            Emails will say: <b>Sign in from your academy's website: {{ websiteUrl.trim() }} (click Login there)</b>
+          } @else {
+            Without a website, emails give your academy's own login link, with the academy code already filled in.
+          }
+        </p>
+        <div class="button-row">
+          <button type="button" class="primary" (click)="saveWebsite()" [disabled]="busy() || websiteUrl.trim() === b.websiteUrl">Save website</button>
+        </div>
+      </div>
+
+      <div class="email-identity">
         <h3 class="section-title">Emails</h3>
         <p class="helper">
           Fee reminders, receipts and other emails to students show this name as the sender, and replies go to this address.
@@ -101,6 +131,7 @@ export class BrandingEditorComponent {
   protected tagline = '';
   protected senderName = '';
   protected replyTo = '';
+  protected websiteUrl = '';
   protected testTo = inject(AuthService).user()?.email ?? '';
 
   constructor() {
@@ -114,6 +145,7 @@ export class BrandingEditorComponent {
         this.tagline = b.tagline;
         this.senderName = b.emailSenderName ?? '';
         this.replyTo = b.replyToEmail ?? '';
+        this.websiteUrl = b.websiteUrl ?? '';
       },
       error: e => this.error.set(errorMessage(e)),
     });
@@ -155,6 +187,11 @@ export class BrandingEditorComponent {
 
   protected saveEmail(): void {
     this.run(this.api.put(`${this.endpoint()}/email`, { senderName: this.senderName.trim(), replyTo: this.replyTo.trim() }), 'Email settings saved');
+  }
+
+  protected saveWebsite(): void {
+    const url = this.websiteUrl.trim();
+    this.run(this.api.put(`${this.endpoint()}/website`, { url }), url ? 'Website saved' : 'Website removed');
   }
 
   protected sendTest(): void {

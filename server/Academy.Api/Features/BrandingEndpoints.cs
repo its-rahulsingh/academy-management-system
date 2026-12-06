@@ -19,6 +19,8 @@ public static class BrandingEndpoints
     public sealed record BrandingRequest(string? Tagline);
     public sealed record LogoRequest(string? DataUrl);
     public sealed record EmailIdentityRequest(string? SenderName, string? ReplyTo);
+    public sealed record WebsiteRequest(string? Url);
+    public const int MaxWebsiteLength = 300;
     public sealed record TestEmailRequest(string? To);
 
     public static string? LogoUrl(Guid tenantId, int? version) =>
@@ -35,6 +37,8 @@ public static class BrandingEndpoints
             await BrandingStore.SetLogoAsync(db, access, user.TenantId!.Value, request.DataUrl, ct));
         group.MapDelete("/logo", (AcademyDbContext db, TenantAccessService access, ICurrentUser user, CancellationToken ct) =>
             BrandingStore.RemoveLogoAsync(db, access, user.TenantId!.Value, ct));
+        group.MapPut("/website", (WebsiteRequest request, AcademyDbContext db, ICurrentUser user, CancellationToken ct) =>
+            BrandingStore.SetWebsiteAsync(db, user.TenantId!.Value, request.Url, ct));
         group.MapPut("/email", (EmailIdentityRequest request, AcademyDbContext db, ICurrentUser user, CancellationToken ct) =>
             BrandingStore.SetEmailIdentityAsync(db, user.TenantId!.Value, request, ct));
         group.MapPost("/test-email", (TestEmailRequest request, AcademyDbContext db, IEmailTransport transport, ICurrentUser user, ILoggerFactory loggers, CancellationToken ct) =>
@@ -52,6 +56,8 @@ public static class BrandingEndpoints
             BrandingStore.SetLogoAsync(db, access, id, request.DataUrl, ct));
         group.MapDelete("/logo", (Guid id, AcademyDbContext db, TenantAccessService access, CancellationToken ct) =>
             BrandingStore.RemoveLogoAsync(db, access, id, ct));
+        group.MapPut("/website", (Guid id, WebsiteRequest request, AcademyDbContext db, CancellationToken ct) =>
+            BrandingStore.SetWebsiteAsync(db, id, request.Url, ct));
         group.MapPut("/email", (Guid id, EmailIdentityRequest request, AcademyDbContext db, CancellationToken ct) =>
             BrandingStore.SetEmailIdentityAsync(db, id, request, ct));
         group.MapPost("/test-email", (Guid id, TestEmailRequest request, AcademyDbContext db, IEmailTransport transport, ILoggerFactory loggers, CancellationToken ct) =>
@@ -74,7 +80,7 @@ public static class BrandingEndpoints
             .Where(t => t.Id == tenantId)
             .Select(t => new
             {
-                t.Id, t.Code, t.Name, t.Tagline, t.LogoVersion, t.EmailSenderName, t.ReplyToEmail
+                t.Id, t.Code, t.Name, t.Tagline, t.LogoVersion, t.EmailSenderName, t.ReplyToEmail, t.WebsiteUrl
             })
             .FirstOrDefaultAsync(ct);
         return tenant is null
@@ -82,7 +88,7 @@ public static class BrandingEndpoints
             : Results.Ok(new
             {
                 tenant.Id, tenant.Code, tenant.Name, tenant.Tagline, logoUrl = LogoUrl(tenant.Id, tenant.LogoVersion),
-                emailSenderName = tenant.EmailSenderName, replyToEmail = tenant.ReplyToEmail
+                emailSenderName = tenant.EmailSenderName, replyToEmail = tenant.ReplyToEmail, websiteUrl = tenant.WebsiteUrl
             });
     }
 
@@ -135,6 +141,37 @@ public static class BrandingStore
         tenant.ReplyToEmail = replyTo;
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { emailSenderName = tenant.EmailSenderName, replyToEmail = tenant.ReplyToEmail });
+    }
+
+    /// <summary>
+    /// Saves the academy's website. "gravitoacademy.com" becomes "https://gravitoacademy.com"; only http and https
+    /// addresses with a real host are kept, so an email never carries a script or a broken link. Empty clears it.
+    /// </summary>
+    public static async Task<IResult> SetWebsiteAsync(AcademyDbContext db, Guid tenantId, string? url, CancellationToken ct)
+    {
+        if (!TryCleanWebsite(url, out var website))
+            return ApiResults.Bad("Enter your website address, such as https://youracademy.com, or leave it blank.");
+
+        var tenant = await db.Tenants.FirstOrDefaultAsync(t => t.Id == tenantId, ct);
+        if (tenant is null) return Results.NotFound();
+        tenant.WebsiteUrl = website;
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { websiteUrl = tenant.WebsiteUrl });
+    }
+
+    public static bool TryCleanWebsite(string? url, out string website)
+    {
+        website = "";
+        var text = (url ?? "").Trim();
+        if (text.Length == 0) return true;
+        if (text.Length > BrandingEndpoints.MaxWebsiteLength || text.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))) return false;
+        if (!text.Contains("://")) text = "https://" + text;
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
+            || !uri.Host.Contains('.') || uri.UserInfo.Length > 0) return false;
+        website = uri.AbsolutePath == "/" && uri.Query.Length == 0 && uri.Fragment.Length == 0
+            ? uri.GetLeftPart(UriPartial.Authority)
+            : uri.AbsoluteUri;
+        return website.Length <= BrandingEndpoints.MaxWebsiteLength;
     }
 
     /// <summary>Sends one message straight away, as the academy, so the result (or the mail service's error) is seen at once.</summary>

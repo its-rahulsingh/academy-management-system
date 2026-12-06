@@ -338,17 +338,17 @@ public static class EmailTemplates
         $"Hello {name},\n\nUse the link below to choose a new password. It works once and expires in 60 minutes.\n\n{link}\n\nIf you did not ask for this, you can ignore this email.\n");
 
     public static (string Subject, string Body) Welcome(
-        string name, string academy, string code, string email, string password, string link, string purpose) => (
+        string name, string academy, string code, string email, string password, string signIn, string purpose) => (
         $"Your account at {academy}",
         $"Hello {name},\n\nAn account has been created for you at {academy}.{(purpose.Length > 0 ? " " + purpose : "")}\n\n"
-        + $"Sign in at: {link}\nAcademy code: {code}\nEmail: {email}\nStarting password: {password}\n\n"
+        + $"{signIn}\nAcademy code: {code}\nEmail: {email}\nStarting password: {password}\n\n"
         + "When you first sign in you must choose a new password of your own. The starting password then stops working.\n"
         + "Please do not share this email with anyone.\n");
 
-    public static (string Subject, string Body) PasswordSet(string name, string academy, string code, string email, string password, string link) => (
+    public static (string Subject, string Body) PasswordSet(string name, string academy, string code, string email, string password, string signIn) => (
         $"Your password at {academy} was reset",
         $"Hello {name},\n\nAn administrator at {academy} has set a new password for your account.\n\n"
-        + $"Sign in at: {link}\nAcademy code: {code}\nEmail: {email}\nNew password: {password}\n\n"
+        + $"{signIn}\nAcademy code: {code}\nEmail: {email}\nNew password: {password}\n\n"
         + "When you sign in you must choose a new password of your own. If you did not expect this, contact your academy.\n");
 
     /// <summary>

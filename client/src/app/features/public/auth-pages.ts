@@ -44,9 +44,7 @@ const MIN_PASSWORD = 5;
           <label for="code">Academy code</label>
           <input id="code" name="code" [(ngModel)]="academyCode" (blur)="lookUpAcademy()" [readonly]="locked()" [class.locked]="locked()"
             placeholder="e.g. brightminds" autocomplete="organization" autocapitalize="none" />
-          @if (locked()) {
-            <div class="helper"><a class="text-button" routerLink="/login">Sign in to a different academy</a></div>
-          } @else {
+          @if (!locked()) {
             <div class="helper">Platform administrators leave this blank.</div>
           }
           <label for="email">Email address</label>
@@ -188,7 +186,12 @@ export class ForgotPasswordComponent implements OnInit {
         <h2>Choose a new password</h2>
         @if (done()) {
           <div class="success">Your password has been changed.</div>
-          <a class="primary wide" routerLink="/login">Go to sign in →</a>
+          @if (external()) {
+            <p>Sign in from your academy's website: click <b>Login</b> there.</p>
+            <a class="primary wide" [href]="signInUrl()">Go to your academy's website →</a>
+          } @else {
+            <a class="primary wide" [routerLink]="signInUrl()">Go to sign in →</a>
+          }
         } @else {
           @if (error()) {
             <div class="alert" role="alert">{{ error() }}</div>
@@ -212,14 +215,21 @@ export class ResetPasswordComponent {
   protected readonly busy = signal(false);
   protected readonly done = signal(false);
   protected readonly error = signal('');
+  /** Where to sign in next, from the server: the academy's website, its own login link, or the general page. */
+  protected readonly signInUrl = signal('/login');
+  protected readonly external = computed(() => /^https?:\/\//i.test(this.signInUrl()));
 
   protected submit(): void {
     if (this.password.length < MIN_PASSWORD) return this.error.set('Password must contain at least 5 characters.');
     if (this.password !== this.confirm) return this.error.set('The two passwords do not match.');
 
     this.busy.set(true);
-    this.api.post('auth/reset-password', { token: this.token(), password: this.password }).subscribe({
-      next: () => this.done.set(true),
+    this.api.post<{ signInUrl?: string }>('auth/reset-password', { token: this.token(), password: this.password }).subscribe({
+      next: r => {
+        const url = r?.signInUrl ?? '';
+        if (url.startsWith('/') || /^https?:\/\//i.test(url)) this.signInUrl.set(url);
+        this.done.set(true);
+      },
       error: error => {
         this.error.set(errorMessage(error));
         this.busy.set(false);

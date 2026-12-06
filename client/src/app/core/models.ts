@@ -88,6 +88,8 @@ export interface Branding {
   emailSenderName: string;
   /** Where replies to the academy's emails go. */
   replyToEmail: string;
+  /** The academy's own website (with our Login button); account emails send people there to sign in. */
+  websiteUrl: string;
 }
 
 export interface PublicAcademy {

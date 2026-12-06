@@ -188,7 +188,13 @@ public static class AuthEndpoints
         token.User.MustChangePassword = false;
         sessions.SetPassword(token.User, request.Password!);
         await db.SaveChangesAsync(ct);
-        return Results.Ok(new { success = true });
+
+        // Where to sign in next: the academy's website when it has one, else its own login link; the owner's general page.
+        var academy = token.User.TenantId is { } tenantId
+            ? await db.Tenants.AsNoTracking().Where(t => t.Id == tenantId).Select(t => new { t.Code, t.WebsiteUrl }).FirstOrDefaultAsync(ct)
+            : null;
+        var signInUrl = academy is null ? "/login" : AccountEmails.SignInUrl("", academy.Code, academy.WebsiteUrl);
+        return Results.Ok(new { success = true, signInUrl });
     }
 
     private static async Task<IResult> ChangePassword(
