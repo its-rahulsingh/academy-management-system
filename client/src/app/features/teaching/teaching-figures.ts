@@ -48,25 +48,44 @@ interface Source {
 /** Long side of a drawn page, in pixels: sharp enough to cut a small figure out of it. */
 const PAGE_PIXELS = 2200;
 
-async function openPdf(dataUrl: string): Promise<Source> {
+/** A PDF opened with pdf.js (loaded on first use). */
+export interface OpenPdf {
+  pages: number;
+  /** Draws page n (1 = first) with its long side about <c>longSide</c> pixels; also returns its size in points. */
+  draw(n: number, longSide: number): Promise<{ canvas: HTMLCanvasElement; width: number; height: number }>;
+  close(): void;
+}
+
+export async function loadPdf(data: Uint8Array): Promise<OpenPdf> {
   const pdfjs = await import('pdfjs-dist');
   // The worker is copied to /pdfjs/ by the build (angular.json assets).
   pdfjs.GlobalWorkerOptions.workerSrc ||= new URL('pdfjs/pdf.worker.min.mjs', document.baseURI).href;
-  const doc = await pdfjs.getDocument({ data: bytes(dataUrl) }).promise;
+  const doc = await pdfjs.getDocument({ data }).promise;
   return {
-    async page(n) {
-      if (n < 1 || n > doc.numPages) return null;
+    pages: doc.numPages,
+    async draw(n, longSide) {
       const p = await doc.getPage(n);
       const base = p.getViewport({ scale: 1 });
-      const viewport = p.getViewport({ scale: Math.min(4, PAGE_PIXELS / Math.max(base.width, base.height)) });
+      const viewport = p.getViewport({ scale: Math.min(4, longSide / Math.max(base.width, base.height)) });
       const canvas = document.createElement('canvas');
-      canvas.width = Math.round(viewport.width);
-      canvas.height = Math.round(viewport.height);
+      canvas.width = Math.max(1, Math.round(viewport.width));
+      canvas.height = Math.max(1, Math.round(viewport.height));
       await p.render({ canvas, viewport, background: '#ffffff' }).promise;
       p.cleanup();
-      return canvas;
+      return { canvas, width: base.width, height: base.height };
     },
     close: () => void doc.destroy(),
+  };
+}
+
+async function openPdf(dataUrl: string): Promise<Source> {
+  const pdf = await loadPdf(bytes(dataUrl));
+  return {
+    async page(n) {
+      if (n < 1 || n > pdf.pages) return null;
+      return (await pdf.draw(n, PAGE_PIXELS)).canvas;
+    },
+    close: () => pdf.close(),
   };
 }
 

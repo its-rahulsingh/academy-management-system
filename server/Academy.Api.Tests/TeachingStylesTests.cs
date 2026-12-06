@@ -126,4 +126,21 @@ public sealed class TeachingStylesTests(AppFactory factory)
         Assert.Equal(["The basic unit of life.", "", ""], slides.Select(s => s!["answer"]!.GetValue<string>()));
         Assert.Equal("click", slides[1]!["show"]!.GetValue<string>());
     }
+
+    [Fact]
+    public async Task A_pdf_over_the_page_limit_is_refused_with_a_clear_message()
+    {
+        var academy = await factory.NewAcademyAsync();
+        string Pdf(int pages) => "data:application/pdf;base64," + Convert.ToBase64String(System.Text.Encoding.Latin1.GetBytes(
+            "%PDF-1.4\n" + string.Concat(Enumerable.Range(1, pages).Select(i => $"{i + 2} 0 obj << /Type /Page >> endobj\n")) + "%%EOF"));
+
+        var tooMany = await academy.Admin.PostAsJsonAsync("/api/teaching/decks", new { title = "Scan", subject = "Biology", fileName = "scan.pdf", fileDataUrl = Pdf(101) });
+        Assert.Equal(HttpStatusCode.BadRequest, tooMany.StatusCode);
+        Assert.Contains("101 pages", await tooMany.ErrorAsync());
+
+        // Within the limit it gets as far as needing the AI, which is not set up in tests.
+        var fine = await academy.Admin.PostAsJsonAsync("/api/teaching/decks", new { title = "Scan", subject = "Biology", fileName = "scan.pdf", fileDataUrl = Pdf(100) });
+        Assert.Contains("AI converter", await fine.ErrorAsync());
+        Assert.Equal(20, (await academy.Admin.GetJsonAsync("/api/teaching/status"))["maxFileMb"]!.GetValue<int>());
+    }
 }

@@ -2,6 +2,7 @@ import { EnvironmentInjector, createComponent } from '@angular/core';
 import { InkMap, paintStroke } from './teaching-ink';
 import { SlideDeck, answerShown, slideLabel } from './teaching-model';
 import { TeachingSlideComponent } from './teaching-slide';
+import { buildPdf } from './teaching-pdf-file';
 
 /** Page image size in pixels (16:9, sharp enough to print on A4 landscape). */
 const PX_W = 1600;
@@ -78,7 +79,7 @@ export async function downloadPdf(deck: SlideDeck, options: PdfOptions): Promise
     ref.destroy();
     host.remove();
   }
-  save(buildPdf(pages, deck.title, options.academy.name), options.fileName);
+  save(buildPdf(pages.map(data => ({ data, pxW: PX_W, pxH: PX_H, ptW: PT_W, ptH: PT_H })), deck.title, options.academy.name), options.fileName);
 }
 
 /** A file name without characters Windows or phones refuse. */
@@ -291,55 +292,6 @@ async function jpeg(canvas: HTMLCanvasElement): Promise<Uint8Array> {
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY));
   if (!blob) throw new Error('The page could not be drawn.');
   return new Uint8Array(await blob.arrayBuffer());
-}
-
-/** A PDF string that keeps any script (Hindi, ₹): UTF-16 with a byte-order mark, as hex. */
-function pdfText(text: string): string {
-  let hex = 'FEFF';
-  for (let i = 0; i < text.length; i++) hex += text.charCodeAt(i).toString(16).padStart(4, '0');
-  return `<${hex}>`;
-}
-
-/** One page per picture, each filling a 16:9 page. */
-function buildPdf(images: Uint8Array[], title: string, author: string): Blob {
-  const parts: Uint8Array[] = [];
-  const offsets: number[] = [];
-  let length = 0;
-  const push = (part: string | Uint8Array) => {
-    const bytes = typeof part === 'string' ? Uint8Array.from(part, ch => ch.charCodeAt(0) & 0xff) : part;
-    parts.push(bytes);
-    length += bytes.length;
-  };
-  const object = (n: number, ...body: (string | Uint8Array)[]) => {
-    offsets[n] = length;
-    push(`${n} 0 obj\n`);
-    body.forEach(push);
-    push('\nendobj\n');
-  };
-
-  // 1 catalog, 2 page tree, 3 info; then page, contents and picture for each page.
-  const first = 4;
-  const pageIds = images.map((_, i) => first + i * 3);
-  push('%PDF-1.4\n%âãÏÓ\n');
-  object(1, '<< /Type /Catalog /Pages 2 0 R >>');
-  object(2, `<< /Type /Pages /Count ${images.length} /Kids [${pageIds.map(id => `${id} 0 R`).join(' ')}] >>`);
-  object(3, `<< /Title ${pdfText(title)} /Author ${pdfText(author)} /Producer (Ojas) /Creator (Ojas Teaching Studio) >>`);
-  images.forEach((data, i) => {
-    const page = pageIds[i];
-    const content = `q ${PT_W} 0 0 ${PT_H} 0 0 cm /P0 Do Q`;
-    object(page, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PT_W} ${PT_H}] /Resources << /XObject << /P0 ${page + 2} 0 R >> >> /Contents ${page + 1} 0 R >>`);
-    object(page + 1, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
-    object(page + 2,
-      `<< /Type /XObject /Subtype /Image /Width ${PX_W} /Height ${PX_H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${data.length} >>\nstream\n`,
-      data, '\nendstream');
-  });
-  const count = first + images.length * 3;
-  const xref = length;
-  let table = `xref\n0 ${count}\n0000000000 65535 f \n`;
-  for (let n = 1; n < count; n++) table += `${String(offsets[n]).padStart(10, '0')} 00000 n \n`;
-  push(table);
-  push(`trailer\n<< /Size ${count} /Root 1 0 R /Info 3 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
-  return new Blob(parts as BlobPart[], { type: 'application/pdf' });
 }
 
 function save(blob: Blob, fileName: string): void {

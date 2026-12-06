@@ -15,6 +15,7 @@ import { downloadPdf, pdfName } from './teaching-pdf';
 import { downloadPptx } from './teaching-pptx';
 import { TeachingSlideComponent } from './teaching-slide';
 import { cutFigures, hasFigures } from './teaching-figures';
+import { MAX_ORIGINAL_MB, MAX_PDF_PAGES, PreparedUpload, isPdf, isPhoto, prepareUpload } from './teaching-upload';
 
 type View = 'list' | 'new' | 'edit' | 'class';
 
@@ -259,10 +260,13 @@ type View = 'list' | 'new' | 'edit' | 'class';
         <div class="ts-or">or</div>
         <label class="proof-drop">
           <input type="file" accept=".txt,.md,.docx,.pdf,.png,.jpg,.jpeg,.webp" (change)="pickFile($event)" />
-          <span>{{ file() ? '📄 ' + file()!.name : '＋ Upload notes: Word, PDF, text or a photo' }}</span>
-          <small>Up to {{ status()?.maxFileMb ?? 10 }} MB. PDFs and photos need AI conversion.</small>
+          <span>{{ preparing() || (file() ? '📄 ' + file()!.name : '＋ Upload notes: Word, PDF, text or a photo') }}</span>
+          <small>PDFs and photos up to {{ maxOriginalMb }} MB and {{ maxPdfPages }} pages (made smaller before sending); Word and text files up to {{ status()?.maxFileMb ?? 20 }} MB. PDFs and photos need AI conversion.</small>
         </label>
-        @if (file()) { <button type="button" class="text-button" (click)="removeFile()">Remove file</button> }
+        @if (file(); as f) {
+          @if (f.note) { <p class="helper">{{ f.note }}</p> }
+          <button type="button" class="text-button" (click)="removeFile()">Remove file</button>
+        }
         <label class="check gap-top">
           <input type="checkbox" [(ngModel)]="form.useAi" [disabled]="!aiLeft()" />
           Use AI to find the questions and write answers{{ aiLeft() ? '' : !status()?.aiEnabled ? ' (not set up yet)' : noAiInPlan() ? ' (not in your plan)' : ' (no AI credits left this month)' }}
@@ -308,7 +312,7 @@ type View = 'list' | 'new' | 'edit' | 'class';
           </div>
         }
         <div class="ts-actions">
-          <button type="button" class="primary" [disabled]="busy()" (click)="convert()">{{ busy() ? (form.useAi && aiLeft() ? (parts() > 1 ? 'Converting with AI in ' + parts() + ' parts… a few minutes' : 'Converting with AI… up to a minute') : 'Converting…') : '✦ Make slides' }}</button>
+          <button type="button" class="primary" [disabled]="busy() || !!preparing()" (click)="convert()">{{ busy() ? (form.useAi && aiLeft() ? (parts() > 1 ? 'Converting with AI in ' + parts() + ' parts… a few minutes' : 'Converting with AI… up to a minute') : 'Converting…') : '✦ Make slides' }}</button>
         </div>
       </section>
     }
@@ -605,7 +609,12 @@ export class TeachingStudioComponent {
   protected readonly error = signal('');
   protected readonly note = signal('');
   protected readonly confirmDelete = signal('');
-  protected readonly file = signal<{ name: string; dataUrl: string } | null>(null);
+  protected readonly file = signal<{ name: string; dataUrl: string; note?: string } | null>(null);
+  /** What is happening to the picked file while it is made smaller; empty when idle. */
+  protected readonly preparing = signal('');
+  protected readonly maxOriginalMb = MAX_ORIGINAL_MB;
+  protected readonly maxPdfPages = MAX_PDF_PAGES;
+  private pickCount = 0;
   protected form: NewForm = blankForm();
   protected readonly deckStyles = DECK_STYLES;
   protected readonly slideShows = SLIDE_SHOWS;
@@ -858,6 +867,8 @@ export class TeachingStudioComponent {
     if (subjectStyle && !preset?.style) this.form.style = subjectStyle;
     this.formChapters.set([]);
     this.loadFormChapters();
+    this.pickCount++;
+    this.preparing.set('');
     this.file.set(null);
     this.fileSize = { chars: 0, pdfPages: 0, photo: false };
     this.estimate.set(null);
@@ -867,27 +878,37 @@ export class TeachingStudioComponent {
     this.view.set('new');
   }
 
-  protected pickFile(event: Event): void {
+  protected async pickFile(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const chosen = input.files?.[0];
     input.value = '';
     if (!chosen) return;
-    const max = (this.status()?.maxFileMb ?? 10) * 1024 * 1024;
-    if (chosen.size > max) return this.error.set(`${chosen.name} is larger than ${this.status()?.maxFileMb ?? 10} MB.`);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result);
-      this.file.set({ name: chosen.name, dataUrl });
-      this.fileSize = measureFile(chosen, dataUrl);
-      this.error.set('');
+    const maxMb = this.status()?.maxFileMb ?? 20;
+    const canShrink = isPdf(chosen.name) || isPhoto(chosen.name);
+    if (chosen.size > (canShrink ? MAX_ORIGINAL_MB : maxMb) * 1024 * 1024) {
+      return this.error.set(`${chosen.name} is larger than ${canShrink ? MAX_ORIGINAL_MB : maxMb} MB.`);
+    }
+    const pick = ++this.pickCount;
+    this.error.set('');
+    this.file.set(null);
+    this.preparing.set(canShrink ? 'Reading the file…' : '');
+    try {
+      const ready = await prepareUpload(chosen, maxMb * 1024 * 1024, text => { if (pick === this.pickCount) this.preparing.set(text); });
+      if (pick !== this.pickCount) return;
+      this.file.set({ name: ready.name, dataUrl: ready.dataUrl, note: sizeNote(chosen.size, ready) });
+      this.fileSize = measureFile(chosen, ready);
       this.shortfall.set(null);
       this.refreshEstimate();
-    };
-    reader.onerror = () => this.error.set('The file could not be read.');
-    reader.readAsDataURL(chosen);
+    } catch (e) {
+      if (pick === this.pickCount) this.error.set(e instanceof Error ? e.message : 'The file could not be read.');
+    } finally {
+      if (pick === this.pickCount) this.preparing.set('');
+    }
   }
 
   protected removeFile(): void {
+    this.pickCount++;
+    this.preparing.set('');
     this.file.set(null);
     this.fileSize = { chars: 0, pdfPages: 0, photo: false };
     this.refreshEstimate();
@@ -1276,17 +1297,18 @@ function blankForm(): NewForm {
  * What a file adds to the estimate: text files by their length, Word files roughly by size, PDFs by their page
  * objects, photos as one picture. The server counts again when it converts; this only prices the choice.
  */
-function measureFile(file: File, dataUrl: string): { chars: number; pdfPages: number; photo: boolean } {
+function measureFile(file: File, ready: PreparedUpload): { chars: number; pdfPages: number; photo: boolean } {
   const name = file.name.toLowerCase();
-  if (/\.(png|jpe?g|webp)$/.test(name)) return { chars: 0, pdfPages: 0, photo: true };
-  if (name.endsWith('.pdf')) {
-    let pages = 0;
-    try {
-      const binary = atob(dataUrl.slice(dataUrl.indexOf(',') + 1));
-      pages = (binary.match(/\/Type\s*\/Page(?![a-zA-Z])/g) ?? []).length;
-    } catch { /* unreadable: fall back to size */ }
-    return { chars: 0, pdfPages: Math.max(1, pages || Math.round(file.size / 60_000)), photo: false };
-  }
+  if (isPhoto(name)) return { chars: 0, pdfPages: 0, photo: true };
+  if (isPdf(name)) return { chars: 0, pdfPages: Math.max(1, ready.pages), photo: false };
   if (name.endsWith('.docx')) return { chars: Math.round(file.size / 3), pdfPages: 0, photo: false };
   return { chars: file.size, pdfPages: 0, photo: false };
+}
+
+/** Tells the teacher a file was made smaller, and how much. */
+function sizeNote(originalBytes: number, ready: PreparedUpload): string {
+  if (!ready.shrunk) return '';
+  const mb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  const what = ready.pages ? `This ${ready.pages}-page PDF` : 'This photo';
+  return `${what} was made smaller to upload: ${mb(originalBytes)} → ${mb(ready.size)}.`;
 }

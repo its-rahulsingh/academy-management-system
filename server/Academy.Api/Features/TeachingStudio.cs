@@ -43,7 +43,13 @@ public sealed record SlideFigure(int Page, double Left, double Top, double Width
 /// </summary>
 public static class TeachingStudio
 {
-    public const int MaxFileBytes = 10 * 1024 * 1024;
+    /// <summary>
+    /// An uploaded notes file. The browser makes photos and large PDFs smaller first; this keeps one AI request
+    /// (the file in base64 plus the prompt) under Claude's 32 MB limit.
+    /// </summary>
+    public const int MaxFileBytes = 20 * 1024 * 1024;
+    /// <summary>Most PDF pages Claude reads in one request.</summary>
+    public const int MaxPdfPages = 100;
     public const int MaxNotesChars = 120_000;
     public const int MaxSlides = 150;
     /// <summary>A picture on a slide (a diagram, a figure), as a data URL resized in the browser.</summary>
@@ -110,7 +116,7 @@ public static class TeachingStudio
         group.MapPut("/ai-settings", SaveAiSettings);
         group.MapGet("/decks", List);
         group.MapGet("/decks/{id:guid}", Get);
-        group.MapPost("/decks", Convert).WithMetadata(new RequestSizeLimitAttribute(16_000_000));
+        group.MapPost("/decks", Convert).WithMetadata(new RequestSizeLimitAttribute(30_000_000));
         group.MapPut("/decks/{id:guid}", Save);
         group.MapPost("/decks/{id:guid}/duplicate", Duplicate);
         group.MapDelete("/decks/{id:guid}", Delete);
@@ -394,6 +400,8 @@ public static class TeachingStudio
         if (!string.IsNullOrWhiteSpace(request.FileDataUrl))
         {
             if (!NotesFile.TryRead(request.FileName, request.FileDataUrl, out file, out var error)) return ApiResults.Bad(error);
+            if (file!.MediaType == "application/pdf" && AiCatalog.CountedPdfPages(file.Binary!) is > MaxPdfPages and var pages)
+                return ApiResults.Bad($"This PDF has {pages} pages. The AI reads up to {MaxPdfPages} pages at a time: split the chapter into smaller PDFs.");
         }
         var text = ((request.Notes ?? "").Trim() + "\n\n" + (file?.Text ?? "")).Trim();
         if (text.Length > MaxNotesChars) return ApiResults.Bad($"The notes are too long for one chapter ({text.Length:N0} characters). Split them into parts of up to {MaxNotesChars:N0}.");

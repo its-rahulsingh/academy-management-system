@@ -119,6 +119,13 @@ public sealed partial class AiCatalog(IConfiguration config)
         return Math.Max(1, count > 0 ? count : pdf.Length / 60_000);
     }
 
+    /// <summary>The page objects found in the file, or null when they are packed where they cannot be counted.</summary>
+    public static int? CountedPdfPages(byte[] pdf)
+    {
+        var count = PageObject().Matches(Encoding.Latin1.GetString(pdf)).Count;
+        return count > 0 ? count : null;
+    }
+
     [GeneratedRegex(@"/Type\s*/Page(?![a-zA-Z])")]
     private static partial Regex PageObject();
 }
