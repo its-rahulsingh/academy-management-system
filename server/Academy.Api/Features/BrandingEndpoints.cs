@@ -21,6 +21,9 @@ public static class BrandingEndpoints
     public sealed record EmailIdentityRequest(string? SenderName, string? ReplyTo);
     public sealed record WebsiteRequest(string? Url);
     public const int MaxWebsiteLength = 300;
+    public sealed record ContactRequest(string? Address, string? Phone);
+    public const int MaxShortAddressLength = 80;
+    public const int MaxPublicPhoneLength = 32;
     public sealed record TestEmailRequest(string? To);
 
     public static string? LogoUrl(Guid tenantId, int? version) =>
@@ -39,6 +42,8 @@ public static class BrandingEndpoints
             BrandingStore.RemoveLogoAsync(db, access, user.TenantId!.Value, ct));
         group.MapPut("/website", (WebsiteRequest request, AcademyDbContext db, ICurrentUser user, CancellationToken ct) =>
             BrandingStore.SetWebsiteAsync(db, user.TenantId!.Value, request.Url, ct));
+        group.MapPut("/contact", (ContactRequest request, AcademyDbContext db, TenantAccessService access, ICurrentUser user, CancellationToken ct) =>
+            BrandingStore.SetContactAsync(db, access, user.TenantId!.Value, request, ct));
         group.MapPut("/email", (EmailIdentityRequest request, AcademyDbContext db, ICurrentUser user, CancellationToken ct) =>
             BrandingStore.SetEmailIdentityAsync(db, user.TenantId!.Value, request, ct));
         group.MapPost("/test-email", (TestEmailRequest request, AcademyDbContext db, IEmailTransport transport, ICurrentUser user, ILoggerFactory loggers, CancellationToken ct) =>
@@ -58,6 +63,8 @@ public static class BrandingEndpoints
             BrandingStore.RemoveLogoAsync(db, access, id, ct));
         group.MapPut("/website", (Guid id, WebsiteRequest request, AcademyDbContext db, CancellationToken ct) =>
             BrandingStore.SetWebsiteAsync(db, id, request.Url, ct));
+        group.MapPut("/contact", (Guid id, ContactRequest request, AcademyDbContext db, TenantAccessService access, CancellationToken ct) =>
+            BrandingStore.SetContactAsync(db, access, id, request, ct));
         group.MapPut("/email", (Guid id, EmailIdentityRequest request, AcademyDbContext db, CancellationToken ct) =>
             BrandingStore.SetEmailIdentityAsync(db, id, request, ct));
         group.MapPost("/test-email", (Guid id, TestEmailRequest request, AcademyDbContext db, IEmailTransport transport, ILoggerFactory loggers, CancellationToken ct) =>
@@ -80,7 +87,7 @@ public static class BrandingEndpoints
             .Where(t => t.Id == tenantId)
             .Select(t => new
             {
-                t.Id, t.Code, t.Name, t.Tagline, t.LogoVersion, t.EmailSenderName, t.ReplyToEmail, t.WebsiteUrl
+                t.Id, t.Code, t.Name, t.Tagline, t.LogoVersion, t.EmailSenderName, t.ReplyToEmail, t.WebsiteUrl, t.ShortAddress, t.PublicPhone
             })
             .FirstOrDefaultAsync(ct);
         return tenant is null
@@ -88,7 +95,8 @@ public static class BrandingEndpoints
             : Results.Ok(new
             {
                 tenant.Id, tenant.Code, tenant.Name, tenant.Tagline, logoUrl = LogoUrl(tenant.Id, tenant.LogoVersion),
-                emailSenderName = tenant.EmailSenderName, replyToEmail = tenant.ReplyToEmail, websiteUrl = tenant.WebsiteUrl
+                emailSenderName = tenant.EmailSenderName, replyToEmail = tenant.ReplyToEmail, websiteUrl = tenant.WebsiteUrl,
+                shortAddress = tenant.ShortAddress, publicPhone = tenant.PublicPhone
             });
     }
 
@@ -157,6 +165,26 @@ public static class BrandingStore
         tenant.WebsiteUrl = website;
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { websiteUrl = tenant.WebsiteUrl });
+    }
+
+    /// <summary>The short address and phone printed in the footer of the academy's slides and PDFs.</summary>
+    public static async Task<IResult> SetContactAsync(
+        AcademyDbContext db, TenantAccessService access, Guid tenantId, BrandingEndpoints.ContactRequest request, CancellationToken ct)
+    {
+        var address = string.Join(' ', (request.Address ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var phone = (request.Phone ?? "").Trim();
+        if (address.Length > BrandingEndpoints.MaxShortAddressLength)
+            return ApiResults.Bad($"Keep the address short: up to {BrandingEndpoints.MaxShortAddressLength} characters, such as the area name.");
+        if (phone.Length > BrandingEndpoints.MaxPublicPhoneLength || (phone.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(phone, @"^\+?[0-9][0-9 ()\-/,]{5,}$")))
+            return ApiResults.Bad("Enter a phone number with digits only (spaces, +, - and brackets are fine), or leave it blank.");
+
+        var tenant = await db.Tenants.FirstOrDefaultAsync(t => t.Id == tenantId, ct);
+        if (tenant is null) return Results.NotFound();
+        tenant.ShortAddress = address;
+        tenant.PublicPhone = phone;
+        await db.SaveChangesAsync(ct);
+        access.Invalidate(tenantId);
+        return Results.Ok(new { shortAddress = tenant.ShortAddress, publicPhone = tenant.PublicPhone });
     }
 
     public static bool TryCleanWebsite(string? url, out string website)

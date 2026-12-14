@@ -25,7 +25,8 @@ public sealed record NotesPart(
 
 /// <summary>Everything one request needs.</summary>
 public sealed record PartRequest(
-    string Model, string Subject, string ClassName, string Chapter, string Format, string Guide, NotesPart Part, string Style = DeckStyles.Mixed);
+    string Model, string Subject, string ClassName, string Chapter, string Format, string Guide, NotesPart Part, string Style = DeckStyles.Mixed,
+    bool Draw = false);
 
 /// <summary>The slides one request made and the tokens it used.</summary>
 public sealed record PartAnswer(List<TeachingSlide> Slides, AiUsage Usage);
@@ -88,15 +89,27 @@ public sealed class NotesAi
         - "figure": only when the notes come as an attached PDF or photo. If the slide is about a figure (diagram,
           labelled drawing, flowchart, map, graph, or a table printed as a picture) that appears on a page, give its
           place: "page" (1 = the first page of the attachment; always 1 for a photo) and its box as fractions of that
-          page: "left", "top", "width", "height" (0 to 1, measured from the page's top-left corner). Include the
-          figure's own labels and caption inside the box. Leave "figure" out when there is no such figure or the notes
-          are typed text.
+          page: "left", "top", "width", "height" (0 to 1, measured from the page's top-left corner). Measure the box
+          carefully against the page: it must contain the WHOLE figure with all its labels, arrows and axes, with a
+          small margin, and nothing else: no paragraphs of text, no worked solution or answer, no page headers,
+          banners, logos or watermarks. If two figures sit side by side and the slide needs both, box both. Leave
+          "figure" out when there is no such figure or the notes are typed text.
         - Write maths and science with Unicode, not LaTeX: x², v₀, H₂SO₄, √2, π, Δ, θ, →, ⇌, ≤, ×, ÷, ½.
+        - Be exact. Re-check every formula, unit conversion and calculation before writing it (for example 60 rpm =
+          1 rps). If the notes contain a mistake, write the correct version without comment. When a statement holds
+          only under a condition, state the condition.
+        - Write only slide content. Never mention the notes, the book, the source, the scan or yourself ("as printed
+          in the book", "the notes also give", "assuming…") in any field.
+        - Drop the source's own numbering: do not refer to its equation, figure, table or page numbers ("eq. (1.14)",
+          "Fig. 1.7") and do not keep its exercise numbers ("Q3.") in front of questions; the slides are numbered
+          by themselves. Keep names like "Example 4" only when the teacher will refer to them.
         - Keep the language of the notes (Hindi stays Hindi, mixed stays mixed).
         - Types: "title" for a section heading; "mcq" when there are options (put them in "options", without the
           a)/b) labels); "numerical" for calculations; "derivation" for derive/prove; "concept" for define/explain;
-          "diagram" when the student must draw or label; "points" for key points or revision notes the class reads
-          (3 to 6 short lines, each starting with "• ", answer may be empty); "question" otherwise.
+          "diagram" when the student must draw or label; "points" for key points or revision notes the class reads;
+          "question" otherwise.
+        - A "points" slide puts EVERYTHING the class reads in "question": a short heading on the first line, then 3 to
+          6 short lines, each starting with "• ". Its "answer" holds only extra notes for the teacher, or is empty.
         - Follow the subject's format, given with the notes, and any instructions the academy added for the subject.
         - "space" is how much board space the solution needs: "small", "medium" or "large".
         - At most 150 slides in all. Leave out page numbers, headers, footers and repeated text from scanned pages.
@@ -165,7 +178,7 @@ public sealed class NotesAi
     /// </summary>
     public async Task<AiConversion> ConvertAsync(
         string model, string subject, string className, string chapter, string text, NotesFile? file, string format, string guide,
-        string style, CancellationToken ct)
+        string style, CancellationToken ct, bool draw = false)
     {
         if (_send is null) throw new NotesAiException("The AI converter is not set up.");
 
@@ -175,7 +188,7 @@ public sealed class NotesAi
         async Task Run(int i)
         {
             await gate.WaitAsync(ct);
-            try { results[i] = await RunPartAsync(new PartRequest(model, subject, className, chapter, format, guide, parts[i], style), 0, ct); }
+            try { results[i] = await RunPartAsync(new PartRequest(model, subject, className, chapter, format, guide, parts[i], style, draw), 0, ct); }
             finally { gate.Release(); }
         }
 
@@ -342,7 +355,7 @@ public sealed class NotesAi
             MaxTokens = AiCatalog.MaxOutputTokens,
             System = Instructions,
             Messages = [new UserMessageParam { Content = content }],
-            OutputConfig = new OutputConfig { Format = new JsonOutputFormat { Schema = Schema() } },
+            OutputConfig = new OutputConfig { Format = new JsonOutputFormat { Schema = Schema(request.Draw) } },
         };
 
         var json = new StringBuilder();
@@ -387,6 +400,7 @@ public sealed class NotesAi
         text.Append($"Subject: {request.Subject}\nClass: {(request.ClassName.Length > 0 ? request.ClassName : "not given")}\nChapter: {request.Chapter}\n\n");
         text.Append(FormatGuide(request.Format)).Append('\n');
         text.Append(StyleGuide(request.Style)).Append('\n');
+        if (request.Draw) text.Append(DrawingGuide).Append('\n');
         if (request.Guide.Trim().Length > 0)
             text.Append($"The academy's instructions for this subject:\n<academy_instructions>\n{request.Guide.Trim()}\n</academy_instructions>\n\n");
         if (!part.Whole)
@@ -415,13 +429,54 @@ public sealed class NotesAi
 
     private sealed record Result(List<TeachingSlide> Slides);
 
-    private static Dictionary<string, JsonElement> Schema()
+    /// <summary>Added to the request when the teacher asks the AI to draw the diagrams the notes do not have.</summary>
+    public const string DrawingGuide = """
+        <drawings>
+        The teacher asked you to DRAW diagrams. Give a slide a "drawing" when a diagram would really help the class
+        (a free-body diagram, vectors, a circle with radius and velocity, an incline, a ray diagram, a circuit, a graph,
+        a cell, a flowchart, a labelled apparatus) and the attachment has no figure for it ("figure" wins when there is one).
+        Most slides need none; a key-points or MCQ slide rarely does.
+        A "drawing" is one complete SVG document, a clean textbook line diagram:
+        - <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500">, first a white <rect width="800" height="500" fill="#fff"/>.
+        - Only these elements: g, defs, marker, line, polyline, polygon, path, rect, circle, ellipse, text, tspan.
+          No images, links, scripts, styles, CSS classes, filters or external fonts. Set attributes directly
+          (stroke, fill, stroke-width, font-size, font-family="Arial").
+        - Dark strokes (#1f2937) 3 px wide; arrows with a marker; one or two accent colours (#2563eb, #dc2626) for the
+          quantities that matter; labels 24 to 30 px, placed so they never overlap lines or each other; keep 30 px clear
+          at every edge. Write symbols as Unicode (θ, ω, v₀, F⃗ may be written as F with an arrow drawn above).
+        - Be physically and scientifically correct: directions, angles, signs and proportions must match the slide.
+          Never draw or label the answer of a question the class has to solve.
+        - Keep it simple: at most about 4,000 characters.
+        </drawings>
+        """;
+
+    private static Dictionary<string, JsonElement> Schema(bool draw = false)
+    {
+        var properties = JsonSerializer.SerializeToNode(SlideProperties())!.AsObject();
+        if (draw) properties["drawing"] = new System.Text.Json.Nodes.JsonObject { ["type"] = "string" };
+        var slide = new System.Text.Json.Nodes.JsonObject
+        {
+            ["type"] = "object",
+            ["additionalProperties"] = false,
+            ["required"] = new System.Text.Json.Nodes.JsonArray("type", "question", "options", "answer", "space", "show"),
+            ["properties"] = properties,
+        };
+        return new Dictionary<string, JsonElement>
+        {
+            ["type"] = JsonSerializer.SerializeToElement("object"),
+            ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
+            ["required"] = JsonSerializer.SerializeToElement(new[] { "slides" }),
+            ["properties"] = JsonSerializer.SerializeToElement(new System.Text.Json.Nodes.JsonObject
+            {
+                ["slides"] = new System.Text.Json.Nodes.JsonObject { ["type"] = "array", ["items"] = slide },
+            }),
+        };
+    }
+
+    private static object SlideProperties()
     {
         var slide = new
         {
-            type = "object",
-            additionalProperties = false,
-            required = new[] { "type", "question", "options", "answer", "space", "show" },
             properties = new
             {
                 type = new { type = "string", @enum = TeachingStudio.SlideTypes.Where(t => t != "blank").ToArray() },
@@ -446,12 +501,6 @@ public sealed class NotesAi
                 }
             }
         };
-        return new Dictionary<string, JsonElement>
-        {
-            ["type"] = JsonSerializer.SerializeToElement("object"),
-            ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
-            ["required"] = JsonSerializer.SerializeToElement(new[] { "slides" }),
-            ["properties"] = JsonSerializer.SerializeToElement(new { slides = new { type = "array", items = slide } }),
-        };
+        return slide.properties;
     }
 }

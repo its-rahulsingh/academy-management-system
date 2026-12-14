@@ -22,6 +22,7 @@ namespace Academy.Api.Features;
 /// board), <c>click</c> (on the slide after a click) or <c>always</c> (on the slide from the start, no board space).
 /// </param>
 /// <param name="Figure">Where the AI found this slide's figure in the uploaded PDF or photo; the browser cuts it out into <see cref="Image"/>.</param>
+/// <param name="Drawing">A diagram the AI drew as SVG, when the teacher asked for drawings; the browser turns it into <see cref="Image"/>.</param>
 public sealed record TeachingSlide(
     string Type,
     string Question,
@@ -30,7 +31,8 @@ public sealed record TeachingSlide(
     string Space = "medium",
     string? Image = null,
     string Show = "hidden",
-    SlideFigure? Figure = null);
+    SlideFigure? Figure = null,
+    string? Drawing = null);
 
 /// <summary>A figure on a page of the uploaded notes: the page (1 = first; always 1 for a photo) and its box as fractions of the page.</summary>
 public sealed record SlideFigure(int Page, double Left, double Top, double Width, double Height);
@@ -71,7 +73,8 @@ public static class TeachingStudio
 
     public sealed record ConvertRequest(
         string? Title, string? Subject, string? ClassName, string? Notes, string? FileName, string? FileDataUrl, bool UseAi = true,
-        string? Tier = null, Guid? CourseId = null, Guid? SubjectId = null, Guid? ChapterId = null, string? Style = null);
+        string? Tier = null, Guid? CourseId = null, Guid? SubjectId = null, Guid? ChapterId = null, string? Style = null,
+        string? Theme = null, string? Accent = null, bool Draw = false);
 
     public sealed record SaveRequest(
         string? Title, string? Subject, string? ClassName, string? Pattern, string? Accent, string? Theme, List<TeachingSlide>? Slides,
@@ -89,7 +92,7 @@ public static class TeachingStudio
     private const string AccessKey = "teaching.access";
 
     /// <summary>What the teacher is about to convert, to price it before uploading.</summary>
-    public sealed record EstimateRequest(int Chars, int PdfPages, bool Photo);
+    public sealed record EstimateRequest(int Chars, int PdfPages, bool Photo, bool Draw = false);
 
     /// <summary>The academy's AI choices, set by its Super Admins and Admins.</summary>
     public sealed record AiSettingsRequest(string? DefaultTier, int? TeacherMonthlyCap);
@@ -199,7 +202,7 @@ public static class TeachingStudio
     private static IResult Estimate(EstimateRequest request, AiCatalog catalog, HttpContext http)
     {
         if (!Access(http).CanCreate) return ViewOnly();
-        var (input, output) = AiCatalog.EstimateTokens(Math.Clamp(request.Chars, 0, MaxNotesChars), Math.Clamp(request.PdfPages, 0, 2_000), request.Photo);
+        var (input, output) = AiCatalog.EstimateTokens(Math.Clamp(request.Chars, 0, MaxNotesChars), Math.Clamp(request.PdfPages, 0, 2_000), request.Photo, request.Draw);
         return Results.Ok(AiCatalog.Tiers.ToDictionary(t => t.Key, t => Round(catalog.Credits(t, input, output))));
     }
 
@@ -332,7 +335,8 @@ public static class TeachingStudio
 
     internal static List<TeachingSlide> Slides(string json)
     {
-        try { return JsonSerializer.Deserialize<List<TeachingSlide>>(json, Json) ?? []; }
+        // Decks saved before key-point slides were repaired get their points back on the slide when read.
+        try { return (JsonSerializer.Deserialize<List<TeachingSlide>>(json, Json) ?? []).Select(PointsOnSlide).ToList(); }
         catch (JsonException) { return []; }
     }
 
@@ -427,7 +431,7 @@ public static class TeachingStudio
             else
             {
                 var pages = file?.MediaType == "application/pdf" ? AiCatalog.PdfPages(file.Binary!) : 0;
-                var (inTokens, outTokens) = AiCatalog.EstimateTokens(text.Length, pages, file?.Binary is not null && pages == 0);
+                var (inTokens, outTokens) = AiCatalog.EstimateTokens(text.Length, pages, file?.Binary is not null && pages == 0, request.Draw);
                 var estimate = catalog.Credits(tier, inTokens, outTokens);
                 var hold = await credits.HoldAsync(tier, estimate, request.Title!.Trim(), ct);
                 if (!hold.Ok) return NotEnough(hold, estimate, tier, catalog, inTokens, outTokens, balance);
@@ -435,7 +439,7 @@ public static class TeachingStudio
                 UsageTracker.Tag(http, "Teaching studio (AI)");
                 try
                 {
-                    var made = await ai.ConvertAsync(catalog.Model(tier), request.Subject!.Trim(), request.ClassName?.Trim() ?? "", request.Title!.Trim(), text, file, format, guide, style, ct);
+                    var made = await ai.ConvertAsync(catalog.Model(tier), request.Subject!.Trim(), request.ClassName?.Trim() ?? "", request.Title!.Trim(), text, file, format, guide, style, ct, request.Draw);
                     charged = await credits.ChargeAsync(hold.HoldId!.Value, tier, made.Usage, catalog, CancellationToken.None);
                     slides = made.Slides;
                     parts = made.Parts;
@@ -478,7 +482,8 @@ public static class TeachingStudio
             Subject = request.Subject!.Trim(),
             ClassName = Validate.Text(request.ClassName, 80),
             Pattern = pattern,
-            Accent = accent,
+            Accent = request.Accent is { } chosenAccent && Regex.IsMatch(chosenAccent, "^#[0-9a-fA-F]{6}$") ? chosenAccent.ToLowerInvariant() : accent,
+            Theme = request.Theme is { } chosenTheme && Themes.Contains(chosenTheme) ? chosenTheme : "Dark",
             Notes = text,
             SlidesJson = JsonSerializer.Serialize(slides.Take(MaxSlides).ToList(), Json),
             ConvertedBy = by,
@@ -543,7 +548,7 @@ public static class TeachingStudio
         deck.ClassName = Validate.Text(request.ClassName, 80);
         deck.Pattern = string.IsNullOrWhiteSpace(request.Pattern) ? deck.Pattern : request.Pattern.Trim()[..Math.Min(40, request.Pattern.Trim().Length)];
         deck.Accent = request.Accent ?? deck.Accent;
-        deck.Theme = request.Theme == "Light" ? "Light" : "Dark";
+        if (request.Theme is { } theme) deck.Theme = Themes.Contains(theme) ? theme : "Dark";
         deck.SlidesJson = json;
         deck.UpdatedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
@@ -674,8 +679,29 @@ public static class TeachingStudio
         return Results.Ok(new { success = true });
     }
 
+    /// <summary>The colour templates a deck can use; "Dark" and "Light" are the original blackboard and whiteboard.</summary>
+    public static readonly string[] Themes = ["Dark", "Light", "Green", "Navy", "Maroon", "Graphite", "Purple", "Teal", "Cream", "Sky", "Mint", "Rose"];
+
     /// <summary>Keeps a slide within known types and sensible lengths.</summary>
-    public static TeachingSlide Clean(TeachingSlide s) => new(
+    public static TeachingSlide Clean(TeachingSlide s) => CleanFields(PointsOnSlide(s));
+
+    /// <summary>
+    /// A key-points slide whose points ended up in the answer (only a heading in the question) gets them back on
+    /// the slide, so the class does not see a heading alone.
+    /// </summary>
+    public static TeachingSlide PointsOnSlide(TeachingSlide s)
+    {
+        if (s.Type != "points") return s;
+        var question = (s.Question ?? "").Trim();
+        var answer = (s.Answer ?? "").Trim();
+        if (answer.Length == 0 || question.Contains('\n')) return s;
+        var points = answer.Replace("\r\n", "\n").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+        if (points.Count < 2) return s;
+        var bulleted = points.Select(l => Regex.IsMatch(l, @"^(?:[-•*▪●]|\d{1,2}[.)])\s*") ? "• " + Regex.Replace(l, @"^(?:[-•*▪●]|\d{1,2}[.)])\s*", "") : "• " + l);
+        return s with { Question = string.Join('\n', bulleted.Prepend(question).Where(l => l.Length > 0)), Answer = "" };
+    }
+
+    private static TeachingSlide CleanFields(TeachingSlide s) => new(
         SlideTypes.Contains(s.Type) ? s.Type : "question",
         Cut(s.Question, 2000),
         s.Options is { Count: > 0 } o ? o.Where(x => !string.IsNullOrWhiteSpace(x)).Take(6).Select(x => Cut(x, 300)).ToList() : null,
@@ -684,7 +710,24 @@ public static class TeachingStudio
         IsPicture(s.Image) ? s.Image : null,
         Shows.Contains(s.Show) && s.Type is not ("title" or "blank") ? s.Show : "hidden",
         // Once the picture is cut out the place is no longer needed; a box off the page is dropped.
-        IsPicture(s.Image) ? null : CleanFigure(s.Figure));
+        IsPicture(s.Image) ? null : CleanFigure(s.Figure),
+        IsPicture(s.Image) ? null : CleanDrawing(s.Drawing));
+
+    public const int MaxDrawingChars = 30_000;
+
+    /// <summary>
+    /// Keeps an AI drawing only when it is a plain SVG picture: shapes and text, nothing that runs or loads anything.
+    /// The browser also draws it as an image, where scripts and outside files are never used.
+    /// </summary>
+    public static string? CleanDrawing(string? svg)
+    {
+        var text = (svg ?? "").Trim();
+        if (text.Length is < 20 or > MaxDrawingChars || !text.StartsWith("<svg", StringComparison.OrdinalIgnoreCase)
+            || !text.EndsWith("</svg>", StringComparison.OrdinalIgnoreCase)) return null;
+        if (Regex.IsMatch(text, @"<\s*(script|foreignObject|image|iframe|object|embed|a|use|style|animate\w*|set)\b|\son\w+\s*=|javascript:|href\s*=|@import|url\(\s*['""]?(?!#)",
+                RegexOptions.IgnoreCase)) return null;
+        return text;
+    }
 
     private static SlideFigure? CleanFigure(SlideFigure? f)
     {

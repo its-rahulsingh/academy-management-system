@@ -36,7 +36,9 @@ public sealed record TenantAccess(
     int? MaxFaculty = null,
     int? MaxReceiptEmailsPerMonth = null,
     bool Free = false,
-    bool Lapsed = false);
+    bool Lapsed = false,
+    string ShortAddress = "",
+    string PublicPhone = "");
 
 public static class TenantAccessRules
 {
@@ -153,6 +155,8 @@ public sealed class TenantAccessService(
                 t.Status,
                 t.Tagline,
                 t.LogoVersion,
+                t.ShortAddress,
+                t.PublicPhone,
                 Subscription = db.Subscriptions
                     .Where(s => s.TenantId == t.Id)
                     .Select(s => new
@@ -181,7 +185,8 @@ public sealed class TenantAccessService(
             row.Tagline, row.LogoVersion,
             row.Subscription?.MaxFaculty, row.Subscription?.MaxReceiptEmailsPerMonth, row.Subscription is { Price: <= 0 },
             TenantAccessRules.ShouldMoveToFree(row.Status, row.Subscription?.Status, row.Subscription?.CurrentPeriodEnd, today,
-                options.Value.GraceDays, row.Subscription is { Price: <= 0 }));
+                options.Value.GraceDays, row.Subscription is { Price: <= 0 }),
+            row.ShortAddress, row.PublicPhone);
     }
 
     private static string CacheKey(Guid tenantId) => $"tenant-access:{tenantId}";

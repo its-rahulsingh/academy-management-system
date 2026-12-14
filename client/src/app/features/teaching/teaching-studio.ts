@@ -6,15 +6,16 @@ import { AuthService } from '../../core/auth.service';
 import { UI } from '../../shared/ui';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TeachingInkedSlideComponent } from './teaching-ink';
+import { TeachingPictureComponent } from './teaching-picture';
 import {
-  ACCENTS, AiTierKey, CreditShortfall, DECK_STYLES, DeckStyle, DeckVisibility, SLIDE_FORMATS, SLIDE_SHOWS, SLIDE_TYPES, SUBJECTS, SlideFormat, SlideType,
+  ACCENTS, AiTierKey, DeckTheme, SLIDE_TEMPLATES, templateOf, CreditShortfall, DECK_STYLES, DeckStyle, DeckVisibility, SLIDE_FORMATS, SLIDE_SHOWS, SLIDE_TYPES, SUBJECTS, SlideFormat, SlideType,
   TeachingClass, TeachingDeck,
   TeachingDeckRow, TeachingLibrary, TeachingOptions, TeachingSessionRow, TeachingSlide, TeachingStatus, VISIBILITIES, aiParts, creditsLeft, questionNumber, slideImage,
 } from './teaching-model';
 import { downloadPdf, pdfName } from './teaching-pdf';
 import { downloadPptx } from './teaching-pptx';
 import { TeachingSlideComponent } from './teaching-slide';
-import { cutFigures, hasFigures } from './teaching-figures';
+import { cutFigures, drawFigures, hasDrawings, hasFigures } from './teaching-figures';
 import { MAX_ORIGINAL_MB, MAX_PDF_PAGES, PreparedUpload, isPdf, isPhoto, prepareUpload } from './teaching-upload';
 
 type View = 'list' | 'new' | 'edit' | 'class';
@@ -26,7 +27,7 @@ type View = 'list' | 'new' | 'edit' | 'class';
  */
 @Component({
   selector: 'app-teaching-studio',
-  imports: [NgTemplateOutlet, TeachingInkedSlideComponent, UI, TeachingSlideComponent],
+  imports: [NgTemplateOutlet, TeachingInkedSlideComponent, UI, TeachingSlideComponent, TeachingPictureComponent],
   styleUrl: './teaching-studio.css',
   template: `
     <ng-template #chip let-d>
@@ -163,7 +164,7 @@ type View = 'list' | 'new' | 'edit' | 'class';
         @for (d of decks(); track d.id) {
           <article class="ts-card" [style.--accent]="d.accent">
             <button type="button" class="ts-card-main" (click)="open(d.id)">
-              <span class="ts-swatch" [class.light]="d.theme === 'Light'"><b>{{ d.pattern }}</b></span>
+              <span class="ts-swatch" [style.background]="bgOf(d.theme)" [class.light]="lightOf(d.theme)"><b>{{ d.pattern }}</b></span>
               <strong>{{ d.title }}</strong>
               <small>{{ d.subject }}{{ d.chapter && d.chapter !== d.title ? ' · ' + d.chapter : '' }}{{ d.className ? ' · ' + d.className : '' }} · {{ d.slideCount }} slides</small>
               <small class="muted">{{ d.owner ? d.owner + ' · ' : '' }}{{ d.updatedAtUtc | day }} · {{ d.convertedBy === 'AI' ? 'AI' : 'Rules' }}</small>
@@ -255,6 +256,16 @@ type View = 'list' | 'new' | 'edit' | 'class';
             </label>
           }
         </fieldset>
+        <label>Colour template</label>
+        <div class="ts-templates" role="radiogroup" aria-label="Colour template">
+          @for (t of templates; track t.value) {
+            <button type="button" role="radio" class="ts-template" [attr.aria-checked]="form.theme === t.value" [class.on]="form.theme === t.value"
+              [style.background]="t.bg" [style.color]="t.fg" (click)="form.theme = t.value; form.accent = t.value === 'Dark' ? '' : t.accent">
+              <i [style.background]="t.accent"></i><span>{{ t.label }}</span>
+            </button>
+          }
+        </div>
+        <p class="helper">You can change the template and colour later in the editor.</p>
         <label for="ts-notes">Paste the notes</label>
         <textarea id="ts-notes" rows="12" [(ngModel)]="form.notes" (ngModelChange)="refreshEstimate()" placeholder="Q1. State Newton's first law.&#10;Ans: ...&#10;&#10;Q2. A force of 10 N acts on 2 kg. Find the acceleration."></textarea>
         <div class="ts-or">or</div>
@@ -284,6 +295,17 @@ type View = 'list' | 'new' | 'edit' | 'class';
                 </span>
               </label>
             }
+          </fieldset>
+          <fieldset class="ts-styles ts-draw">
+            <legend>Draw diagrams with AI?</legend>
+            <label class="ts-style" [class.on]="!form.draw">
+              <input type="radio" name="ts-draw" [value]="false" [(ngModel)]="form.draw" (ngModelChange)="refreshEstimate()" />
+              <b>No</b><small>Use only the diagrams in the uploaded notes.</small>
+            </label>
+            <label class="ts-style" [class.on]="form.draw">
+              <input type="radio" name="ts-draw" [value]="true" [(ngModel)]="form.draw" (ngModelChange)="refreshEstimate()" />
+              <b>Yes, draw them</b><small>The AI draws simple line diagrams where a slide needs one and the notes have none. Uses more credits; check each drawing.</small>
+            </label>
           </fieldset>
           @if (left() !== null) {
             <p class="helper">{{ left() }} {{ left() === 1 ? 'credit' : 'credits' }} left{{ estimate() ? '. This uses about ' + estimate()![form.tier] + ' — you are charged what the AI actually uses' : '' }}.{{ tooDear(form.tier) ? ' Not enough for this model: pick a cheaper one, or turn AI off.' : '' }}</p>
@@ -386,8 +408,15 @@ type View = 'list' | 'new' | 'edit' | 'class';
                     <input type="file" accept="image/png,image/jpeg,image/webp" (change)="pickImage($event)" />
                     {{ s.image ? 'Change picture' : '＋ Add a picture' }}
                   </label>
-                  @if (s.image) { <button type="button" class="table-action danger-text" (click)="update({ image: null })">Remove picture</button> }
+                  @if (s.image) {
+                    <button type="button" class="table-action" (click)="editingPicture.set(true)">✎ Edit picture</button>
+                    <button type="button" class="table-action danger-text" (click)="update({ image: null })">Remove picture</button>
+                  }
                 </div>
+                @if (editingPicture() && s.image) {
+                  <app-teaching-picture [image]="s.image" [original]="originalPicture(s.image)"
+                    (saved)="savePicture(s.image, $event)" (closed)="editingPicture.set(false)" />
+                }
               }
               @if (s.type === 'mcq') {
                 <label>Options</label>
@@ -469,19 +498,23 @@ type View = 'list' | 'new' | 'edit' | 'class';
           <h3 class="gap-top">Style</h3>
           <label for="ts-d-pattern">Label on question slides</label>
           <input id="ts-d-pattern" [ngModel]="d.pattern" (ngModelChange)="patch({ pattern: $event.toUpperCase() })" maxlength="40" />
-          <label>Colour</label>
+          <label>Colour template</label>
+          <div class="ts-templates" role="radiogroup" aria-label="Colour template">
+            @for (t of templates; track t.value) {
+              <button type="button" role="radio" class="ts-template" [attr.aria-checked]="d.theme === t.value" [class.on]="d.theme === t.value"
+                [style.background]="t.bg" [style.color]="t.fg" (click)="patch({ theme: t.value, accent: t.accent })">
+                <i [style.background]="t.accent"></i><span>{{ t.label }}</span>
+              </button>
+            }
+          </div>
+          <label>Highlight colour</label>
           <div class="ts-accents">
             @for (c of accents; track c) {
               <button type="button" [style.background]="c" [class.active]="d.accent === c" (click)="patch({ accent: c })" [attr.aria-label]="'Colour ' + c"></button>
             }
             <input type="color" [ngModel]="d.accent" (ngModelChange)="patch({ accent: $event })" aria-label="Custom colour" />
           </div>
-          <label>Board</label>
-          <div class="segmented">
-            <button type="button" [class.active]="d.theme === 'Dark'" (click)="patch({ theme: 'Dark' })">Blackboard</button>
-            <button type="button" [class.active]="d.theme === 'Light'" (click)="patch({ theme: 'Light' })">Whiteboard</button>
-          </div>
-          <p class="helper">The academy's logo and name appear on every slide. Answers are kept in the presenter notes, so the class sees only the question.</p>
+          <p class="helper">The academy's logo sits at the top right of every slide; its name, address and phone are in the footer (set them under Branding). Answers are kept in the presenter notes, so the class sees only the question.</p>
 
           <h3 class="gap-top">Who can see it</h3>
           <div class="ts-vis-list" role="radiogroup" aria-label="Who can see it">
@@ -617,6 +650,9 @@ export class TeachingStudioComponent {
   private pickCount = 0;
   protected form: NewForm = blankForm();
   protected readonly deckStyles = DECK_STYLES;
+  protected readonly templates = SLIDE_TEMPLATES;
+  protected bgOf(theme: string): string { return templateOf(theme).bg; }
+  protected lightOf(theme: string): boolean { return templateOf(theme).light; }
   protected readonly slideShows = SLIDE_SHOWS;
   protected settings: { defaultTier: AiTierKey; teacherMonthlyCap: number | null } = { defaultTier: 'balanced', teacherMonthlyCap: null };
   protected readonly settingsOpen = signal(false);
@@ -799,6 +835,21 @@ export class TeachingStudioComponent {
     this.patch({ chapterId: c?.id ?? (id || null), chapter: c?.title ?? (id ? this.deck()?.chapter ?? '' : '') });
   }
 
+  /** The picture editor is open for the selected slide. */
+  protected readonly editingPicture = signal(false);
+  /** Each edited picture's first version in this session, so the teacher can go back to it after saving edits. */
+  private readonly firstPictures = new Map<string, string>();
+
+  protected originalPicture(image: string): string | null {
+    return this.firstPictures.get(image) ?? null;
+  }
+
+  protected savePicture(before: string, after: string): void {
+    this.firstPictures.set(after, this.firstPictures.get(before) ?? before);
+    this.update({ image: after });
+    this.editingPicture.set(false);
+  }
+
   protected async pickImage(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const chosen = input.files?.[0];
@@ -843,7 +894,7 @@ export class TeachingStudioComponent {
       const st = this.status();
       this.parts.set(st ? aiParts(chars, this.fileSize.pdfPages, this.fileSize.photo, st.partChars, st.pagesPerPart) : 1);
       if (chars === 0 && this.fileSize.pdfPages === 0 && !this.fileSize.photo) return this.estimate.set(null);
-      this.api.post<Record<AiTierKey, number>>('teaching/estimate', { chars, pdfPages: this.fileSize.pdfPages, photo: this.fileSize.photo })
+      this.api.post<Record<AiTierKey, number>>('teaching/estimate', { chars, pdfPages: this.fileSize.pdfPages, photo: this.fileSize.photo, draw: this.form.draw && this.form.useAi })
         .subscribe({ next: e => this.estimate.set(e), error: () => this.estimate.set(null) });
     }, 400);
   }
@@ -938,7 +989,8 @@ export class TeachingStudioComponent {
     this.error.set('');
     const body = {
       ...this.form, courseId: this.form.courseId || null, subjectId: this.form.subjectId || null, chapterId: this.form.chapterId || null,
-      fileName: this.file()?.name, fileDataUrl: this.file()?.dataUrl, style: this.form.style,
+      fileName: this.file()?.name, fileDataUrl: this.file()?.dataUrl, style: this.form.style, accent: this.form.accent || null,
+      draw: this.form.draw && this.form.useAi,
     };
     const upload = this.file();
     this.api.post<{ deck: TeachingDeck; note: string | null; parts: number; credits: number | null }>('teaching/decks', body).subscribe({
@@ -950,7 +1002,7 @@ export class TeachingStudioComponent {
         this.notify.success(`${r.deck.slides.length} slides ready — review them, then present or download`);
         this.refresh();
         this.loadStatus();
-        if (upload && hasFigures(r.deck.slides)) void this.addFigures(r.deck, upload);
+        if ((upload && hasFigures(r.deck.slides)) || hasDrawings(r.deck.slides)) void this.addFigures(r.deck, upload);
       },
       error: e => {
         this.busy.set(false);
@@ -967,19 +1019,32 @@ export class TeachingStudioComponent {
    * Cuts the diagrams the AI found out of the uploaded PDF or photo and puts them on their slides, then saves.
    * Slides whose figure cannot be cut keep their text; the teacher can add a picture by hand.
    */
-  private async addFigures(deck: TeachingDeck, upload: { name: string; dataUrl: string }): Promise<void> {
-    const working = 'Adding the diagrams from your file…';
+  private async addFigures(deck: TeachingDeck, upload: { name: string; dataUrl: string } | null): Promise<void> {
+    const working = 'Adding the diagrams…';
     const without = (n: string) => n.replace(working, '').trim();
     this.note.update(n => [n, working].filter(Boolean).join(' '));
-    try {
-      const { slides, added } = await cutFigures(deck.slides, upload.dataUrl, upload.name);
-      this.note.update(without);
-      if (!added || this.deck()?.id !== deck.id || this.dirty()) return;
-      this.deck.set({ ...deck, slides });
-      this.save(() => this.note.update(n => [n, `Added ${added} diagram${added === 1 ? '' : 's'} from your file.`].filter(Boolean).join(' ')));
-    } catch {
-      this.note.update(n => [without(n), 'The diagrams could not be cut from the file; add pictures to those slides by hand.'].filter(Boolean).join(' '));
+    let slides = deck.slides;
+    const done: string[] = [];
+    if (upload && hasFigures(slides)) {
+      try {
+        const cut = await cutFigures(slides, upload.dataUrl, upload.name);
+        slides = cut.slides;
+        if (cut.added) done.push(`Added ${cut.added} diagram${cut.added === 1 ? '' : 's'} from your file.`);
+      } catch {
+        done.push('The diagrams could not be cut from the file; add pictures to those slides by hand.');
+      }
     }
+    if (hasDrawings(slides)) {
+      const drawn = await drawFigures(slides);
+      slides = drawn.slides;
+      if (drawn.added) done.push(`The AI drew ${drawn.added} diagram${drawn.added === 1 ? '' : 's'}: check each one, and use Edit picture or Change picture if one is wrong.`);
+      if (drawn.failed) done.push(`${drawn.failed} drawing${drawn.failed === 1 ? '' : 's'} could not be used.`);
+    }
+    this.note.update(without);
+    const message = () => this.note.update(n => [n, ...done].filter(Boolean).join(' '));
+    if (slides === deck.slides || this.deck()?.id !== deck.id || this.dirty()) return message();
+    this.deck.set({ ...deck, slides });
+    this.save(message);
   }
 
   protected open(id: string): void {
@@ -1120,7 +1185,7 @@ export class TeachingStudioComponent {
     if (!d) return;
     this.exporting.set(true);
     try {
-      await downloadPptx(d, { name: this.academyName(), logoUrl: this.logoUrl() });
+      await downloadPptx(d, { name: this.academyName(), logoUrl: this.logoUrl(), address: this.auth.tenant()?.address, phone: this.auth.tenant()?.phone });
     } catch {
       this.error.set('The PowerPoint could not be created. Please try again.');
     } finally {
@@ -1287,10 +1352,15 @@ interface NewForm {
   subjectId: string;
   chapterId: string;
   style: DeckStyle;
+  theme: DeckTheme;
+  /** Ask the AI to draw diagrams the notes do not have. */
+  draw: boolean;
+  /** The template's highlight colour; empty uses the subject's colour. */
+  accent: string;
 }
 
 function blankForm(): NewForm {
-  return { title: '', subject: '', className: '', notes: '', useAi: true, tier: 'balanced', courseId: '', subjectId: '', chapterId: '', style: 'mixed' };
+  return { title: '', subject: '', className: '', notes: '', useAi: true, tier: 'balanced', courseId: '', subjectId: '', chapterId: '', style: 'mixed', theme: 'Dark', accent: '', draw: false };
 }
 
 /**

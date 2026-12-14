@@ -4,6 +4,9 @@ import { SlideDeck, answerShown, slideLabel } from './teaching-model';
 import { TeachingSlideComponent } from './teaching-slide';
 import { buildPdf } from './teaching-pdf-file';
 
+/** Fonts with the science symbols (v⃗, ⊥, ∴, ₀…) that the app font lacks. */
+const MATH_FONTS = "'Cambria Math', 'STIX Two Math', 'Noto Sans Math', 'Segoe UI Symbol'";
+
 /** Page image size in pixels (16:9, sharp enough to print on A4 landscape). */
 const PX_W = 1600;
 const PX_H = 900;
@@ -191,7 +194,7 @@ function paintText(ctx: CanvasRenderingContext2D, node: Text, cs: CSSStyleDeclar
   if (!text.trim()) return;
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}, ${MATH_FONTS}`;
   ctx.fillStyle = cs.color;
   ctx.textBaseline = 'alphabetic';
   if ('letterSpacing' in ctx) (ctx as { letterSpacing: string }).letterSpacing = cs.letterSpacing === 'normal' ? '0px' : cs.letterSpacing;
@@ -222,7 +225,7 @@ function answerPages(deck: SlideDeck, academy: string, onSlide: Set<number>): HT
     .map(({ s, i }) => ({ label: slideLabel(deck, i), question: s.question, answer: s.answer.trim() }));
   if (!items.length) return [];
 
-  const family = getComputedStyle(document.documentElement).fontFamily || 'sans-serif';
+  const family = `${getComputedStyle(document.documentElement).fontFamily || 'sans-serif'}, ${MATH_FONTS}`;
   const margin = 80;
   const width = PX_W - margin * 2;
   const top = 150;
@@ -243,9 +246,6 @@ function answerPages(deck: SlideDeck, academy: string, onSlide: Set<number>): HT
     ctx.fillStyle = '#5b6478';
     ctx.font = `400 20px ${family}`;
     ctx.fillText([academy, deck.subject].filter(Boolean).join('  ·  '), margin, PX_H - 40);
-    ctx.textAlign = 'right';
-    ctx.fillText('Powered by Ojas', PX_W - margin, PX_H - 40);
-    ctx.textAlign = 'left';
     pages.push(canvas);
     y = top;
     return ctx;

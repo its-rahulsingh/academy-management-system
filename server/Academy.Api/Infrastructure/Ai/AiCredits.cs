@@ -98,7 +98,8 @@ public sealed partial class AiCatalog(IConfiguration config)
     /// to <see cref="MaxOutputTokens"/>. A big PDF is sent whole with every part and cached after the first, so later
     /// parts read it at about a tenth of the price; the input given here counts those reads at that price.
     /// </summary>
-    public static (long Input, long Output) EstimateTokens(int chars, int pdfPages, bool photo)
+    /// <param name="draw">The AI also draws diagrams: about 2,500 more output tokens for each one, one for every few slides.</param>
+    public static (long Input, long Output) EstimateTokens(int chars, int pdfPages, bool photo, bool draw = false)
     {
         var notes = (long)Math.Ceiling(chars / 3.0);
         var textParts = NotesSplitter.TextParts(chars);
@@ -108,6 +109,13 @@ public sealed partial class AiCatalog(IConfiguration config)
         var pdfInput = pdfParts <= 1 ? pdf : (long)Math.Ceiling(pdf * (1.25m + (pdfParts - 1) * 0.1m));
         var input = 1_500L * parts + notes + pdfInput + (photo ? 1_600 : 0);
         var output = Math.Min(MaxOutputTokens * parts, 600L * parts + notes * 7 / 10 + pdfPages * 700L + (photo ? 700 : 0));
+        if (draw)
+        {
+            // Roughly one diagram for every 1,500 characters or 2 pages of notes, at least 2.
+            var drawings = Math.Max(2, chars / 1_500 + pdfPages / 2 + (photo ? 1 : 0));
+            input += 900L * parts;
+            output += drawings * 2_500L;
+        }
         return (input, output);
     }
 

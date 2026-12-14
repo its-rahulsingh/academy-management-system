@@ -26,6 +26,8 @@ export interface TeachingSlide {
   show?: SlideShow;
   /** Set by the AI for uploaded PDFs and photos until the figure is cut out into {@link image}. */
   figure?: SlideFigure | null;
+  /** A diagram the AI drew (SVG), waiting to become the slide's picture. */
+  drawing?: string | null;
 }
 
 export type DeckStyle = 'teach' | 'practice' | 'mixed';
@@ -55,7 +57,7 @@ export interface TeachingDeck {
   className: string;
   pattern: string;
   accent: string;
-  theme: 'Dark' | 'Light';
+  theme: DeckTheme;
   convertedBy: 'AI' | 'Rules' | '';
   notes: string;
   updatedAtUtc: string;
@@ -103,7 +105,7 @@ export interface LibraryDeck {
   chapterId: string | null;
   chapterTitle: string;
   accent: string;
-  theme: 'Dark' | 'Light';
+  theme: DeckTheme;
   visibility: DeckVisibility;
   updatedAtUtc: string;
   owner: string;
@@ -142,7 +144,7 @@ export interface TeachingDeckRow {
   className: string;
   pattern: string;
   accent: string;
-  theme: 'Dark' | 'Light';
+  theme: DeckTheme;
   convertedBy: string;
   updatedAtUtc: string;
   owner: string;
@@ -241,9 +243,12 @@ export const SUBJECTS = ['Physics', 'Chemistry', 'Mathematics', 'Biology', 'Scie
 
 export const ACCENTS = ['#f3c86b', '#79dfb8', '#c5a5ff', '#a1e38e', '#7cc4ff', '#ffb38a', '#ff8fa3', '#5a48d8'];
 
-/** The question number shown on a slide: titles, key points and blank boards are not numbered. */
+/** Slides that are not questions: they carry a name instead of a number. */
+const UNNUMBERED: SlideType[] = ['title', 'blank', 'points', 'concept', 'diagram'];
+
+/** The question number shown on a slide: titles, key points, concepts, diagrams and blank boards are not numbered. */
 export function questionNumber(slides: TeachingSlide[], index: number): number {
-  return slides.slice(0, index + 1).filter(s => s.type !== 'title' && s.type !== 'blank' && s.type !== 'points').length;
+  return slides.slice(0, index + 1).filter(s => !UNNUMBERED.includes(s.type)).length;
 }
 
 /** The label in a slide's corner: "Q 03", "KEY POINTS", or a blank board's name. */
@@ -252,12 +257,81 @@ export function slideLabel(deck: Pick<SlideDeck, 'pattern' | 'slides'>, index: n
   if (!s || s.type === 'title') return '';
   if (s.type === 'blank') return (s.question.trim() || 'BOARD').toUpperCase().slice(0, 30);
   if (s.type === 'points') return 'KEY POINTS';
+  if (s.type === 'concept') return 'CONCEPT';
+  if (s.type === 'diagram') return 'DIAGRAM';
   return `${deck.pattern} ${String(questionNumber(deck.slides, index)).padStart(2, '0')}`;
 }
 
+const BULLET = /^\s*(?:[-•*▪●]|\d{1,2}[.)])\s*/;
+
 /** A key-points slide's points: one per line, without any bullet the teacher typed. */
 export function pointsOf(text: string): string[] {
-  return text.split('\n').map(l => l.replace(/^\s*(?:[-•*▪●]|\d{1,2}[.)])\s*/, '').trim()).filter(Boolean);
+  return text.split('\n').map(l => l.replace(BULLET, '').trim()).filter(Boolean);
+}
+
+/**
+ * What a key-points slide shows: an optional heading (a first line without a bullet, followed by bulleted lines)
+ * and its points. A slide whose points were left in the answer, with only a heading on the slide, shows them too.
+ */
+export function pointsSlide(slide: Pick<TeachingSlide, 'question' | 'answer'>): { heading: string; points: string[] } {
+  const lines = (slide.question ?? '').split('\n').map(l => l.trim()).filter(Boolean);
+  const answer = (slide.answer ?? '').split('\n').map(l => l.trim()).filter(Boolean);
+  if (lines.length <= 1 && answer.length >= 2) return { heading: lines[0] ?? '', points: pointsOf(answer.join('\n')) };
+  if (lines.length >= 2 && !BULLET.test(lines[0]) && lines.slice(1).some(l => BULLET.test(l))) {
+    return { heading: lines[0], points: pointsOf(lines.slice(1).join('\n')) };
+  }
+  return { heading: '', points: pointsOf(lines.join('\n')) };
+}
+
+/** A colour template for slides and downloads. Colours are hex without "#" for PowerPoint, with it for screens. */
+export interface SlideTemplate {
+  value: DeckTheme;
+  label: string;
+  /** A light background: ink and highlights are picked to show on it. */
+  light: boolean;
+  bg: string;
+  fg: string;
+  /** Secondary text: footer, captions. */
+  dim: string;
+  /** Lines and borders. */
+  line: string;
+  /** Boxes: options, answers, the work area. */
+  card: string;
+  /** The accent the template suggests; the teacher can pick another. */
+  accent: string;
+}
+
+export type DeckTheme = 'Dark' | 'Light' | 'Green' | 'Navy' | 'Maroon' | 'Graphite' | 'Purple' | 'Teal' | 'Cream' | 'Sky' | 'Mint' | 'Rose';
+
+export const SLIDE_TEMPLATES: SlideTemplate[] = [
+  { value: 'Dark', label: 'Blackboard', light: false, bg: '#101b2c', fg: '#ffffff', dim: '#9fb0c8', line: '#33476a', card: '#17263d', accent: '#f3c86b' },
+  { value: 'Green', label: 'Green board', light: false, bg: '#1d3a2c', fg: '#f5f2e8', dim: '#b8cbb9', line: '#3e6a54', card: '#25493a', accent: '#f6d365' },
+  { value: 'Navy', label: 'Royal navy', light: false, bg: '#0e1d4a', fg: '#ffffff', dim: '#a9b7de', line: '#31478a', card: '#172a5f', accent: '#5ec8f2' },
+  { value: 'Maroon', label: 'Maroon', light: false, bg: '#3a0d17', fg: '#fff6f1', dim: '#d9b5b5', line: '#6c2a37', card: '#4b1622', accent: '#f7c45a' },
+  { value: 'Graphite', label: 'Graphite', light: false, bg: '#1d1f24', fg: '#f3f3f3', dim: '#a9acb5', line: '#44474f', card: '#2a2c33', accent: '#ff7a59' },
+  { value: 'Purple', label: 'Purple night', light: false, bg: '#23124a', fg: '#ffffff', dim: '#c4b6e7', line: '#4b3486', card: '#311c61', accent: '#ffd166' },
+  { value: 'Teal', label: 'Deep teal', light: false, bg: '#0a3a40', fg: '#effcfb', dim: '#a7d2cf', line: '#2a6a70', card: '#114a50', accent: '#ffb703' },
+  { value: 'Light', label: 'Whiteboard', light: true, bg: '#ffffff', fg: '#17243a', dim: '#5b6478', line: '#c9d2de', card: '#f3f6fa', accent: '#5a48d8' },
+  { value: 'Cream', label: 'Cream paper', light: true, bg: '#fbf6ea', fg: '#2b2417', dim: '#7a6c4f', line: '#d9c9a3', card: '#f2e9d4', accent: '#c0392b' },
+  { value: 'Sky', label: 'Sky blue', light: true, bg: '#eef6ff', fg: '#0f2440', dim: '#4f6688', line: '#c4d8f0', card: '#ffffff', accent: '#1e6fd9' },
+  { value: 'Mint', label: 'Mint', light: true, bg: '#eefaf4', fg: '#12352a', dim: '#4b6f60', line: '#bfe3d0', card: '#ffffff', accent: '#0f9d6e' },
+  { value: 'Rose', label: 'Rose', light: true, bg: '#fff1f4', fg: '#3a1420', dim: '#7d4b58', line: '#f2c4cf', card: '#ffffff', accent: '#d6336c' },
+];
+
+export function templateOf(theme: string | null | undefined): SlideTemplate {
+  return SLIDE_TEMPLATES.find(t => t.value === theme) ?? SLIDE_TEMPLATES[0];
+}
+
+/** Text that reads on the accent: dark on light accents, white on dark ones. */
+export function textOnAccent(accent: string): string {
+  const hex = (accent || '#f3c86b').replace('#', '');
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) || 0);
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#101b2c' : '#ffffff';
+}
+
+/** The academy line in a slide's footer: name | short address | phone. */
+export function academyLine(academy: { name: string; address?: string | null; phone?: string | null }): string {
+  return [academy.name, academy.address, academy.phone].map(p => (p ?? '').trim()).filter(Boolean).join('  |  ');
 }
 
 /** Largest slide picture, as data: URL characters (the server's limit). */
@@ -273,24 +347,30 @@ export async function slideImage(file: File): Promise<string> {
       i.onerror = () => reject(new Error('That file is not a picture we can read.'));
       i.src = url;
     });
-    const png = file.type === 'image/png';
-    for (const max of [1600, 1280, 1024, 800, 640]) {
-      const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-      const ctx = canvas.getContext('2d')!;
-      if (!png) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      for (const type of png ? ['image/png', 'image/jpeg'] : ['image/jpeg']) {
-        const data = canvas.toDataURL(type, 0.85);
-        if (data.length <= MAX_IMAGE_CHARS) return data;
-      }
-    }
-    throw new Error('That picture is too large. Try a smaller one.');
+    return canvasToSlideImage(img, file.type === 'image/png');
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** A picture (image or canvas) as a data URL small enough for a slide, scaled down as needed. */
+export function canvasToSlideImage(source: HTMLImageElement | HTMLCanvasElement, png: boolean): string {
+  const w = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+  const h = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+  for (const max of [1600, 1280, 1024, 800, 640]) {
+    const scale = Math.min(1, max / Math.max(w, h));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    const ctx = canvas.getContext('2d')!;
+    if (!png) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    for (const type of png ? ['image/png', 'image/jpeg'] : ['image/jpeg']) {
+      const data = canvas.toDataURL(type, 0.85);
+      if (data.length <= MAX_IMAGE_CHARS) return data;
+    }
+  }
+  throw new Error('That picture is too large. Try a smaller one.');
 }
 
 /** A live presentation: the slide on the board (0 is the cover), blanked or not, and who is connected. */
@@ -311,7 +391,7 @@ export interface StudentNoteRow {
   subject: string;
   className: string;
   accent: string;
-  theme: 'Dark' | 'Light';
+  theme: DeckTheme;
   pattern: string;
   shareAnswers: boolean;
   publishedAtUtc: string;

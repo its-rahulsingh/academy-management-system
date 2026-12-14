@@ -58,6 +58,10 @@ public sealed class Tenant : Entity
     /// so they get used to starting from the academy's site. Empty sends them to the academy's login link instead.
     /// </summary>
     public string WebsiteUrl { get; set; } = "";
+    /// <summary>A short address for the footer of slides and PDFs, such as "Dahisar East". Empty leaves it out.</summary>
+    public string ShortAddress { get; set; } = "";
+    /// <summary>The phone number printed on slides and PDFs. Separate from the private contact phone.</summary>
+    public string PublicPhone { get; set; } = "";
 
     /// <summary>The AI model Teaching Studio starts with: quick, balanced or best.</summary>
     public string AiDefaultTier { get; set; } = "balanced";

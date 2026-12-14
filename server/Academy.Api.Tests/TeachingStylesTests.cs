@@ -143,4 +143,37 @@ public sealed class TeachingStylesTests(AppFactory factory)
         Assert.Contains("AI converter", await fine.ErrorAsync());
         Assert.Equal(20, (await academy.Admin.GetJsonAsync("/api/teaching/status"))["maxFileMb"]!.GetValue<int>());
     }
+
+    [Fact]
+    public void A_key_points_slide_with_its_points_in_the_answer_gets_them_back_on_the_slide()
+    {
+        var broken = new TeachingSlide("points", "Characteristics of circular motion", null, "• Speed may be constant\n- Velocity keeps changing\n2) Acceleration points to the centre");
+        var fixedSlide = TeachingStudio.PointsOnSlide(broken);
+        Assert.Equal("Characteristics of circular motion\n• Speed may be constant\n• Velocity keeps changing\n• Acceleration points to the centre", fixedSlide.Question);
+        Assert.Equal("", fixedSlide.Answer);
+
+        // A slide already carrying its points, or another type, is left alone.
+        var good = new TeachingSlide("points", "Heading\n• one\n• two", null, "teacher's note");
+        Assert.Same(good, TeachingStudio.PointsOnSlide(good));
+        var concept = new TeachingSlide("concept", "Define torque", null, "• a\n• b");
+        Assert.Same(concept, TeachingStudio.PointsOnSlide(concept));
+    }
+
+    [Fact]
+    public async Task The_academy_address_and_phone_are_saved_for_slide_footers_and_checked()
+    {
+        var academy = await factory.NewAcademyAsync();
+        var saved = await academy.Admin.PutAsJsonAsync("/api/branding/contact", new { address = "  Dahisar   East ", phone = "+91 98200 12345" });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var branding = await academy.Admin.GetJsonAsync("/api/branding");
+        Assert.Equal("Dahisar East", branding["shortAddress"]!.GetValue<string>());
+        Assert.Equal("+91 98200 12345", branding["publicPhone"]!.GetValue<string>());
+
+        var session = await academy.Admin.GetJsonAsync("/api/auth/session");
+        Assert.Equal("Dahisar East", session["tenant"]!["address"]!.GetValue<string>());
+        Assert.Equal("+91 98200 12345", session["tenant"]!["phone"]!.GetValue<string>());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await academy.Admin.PutAsJsonAsync("/api/branding/contact", new { address = "", phone = "call me" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await academy.Admin.PutAsJsonAsync("/api/branding/contact", new { address = new string('x', 81), phone = "" })).StatusCode);
+    }
 }

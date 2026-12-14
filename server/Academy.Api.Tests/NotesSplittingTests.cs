@@ -99,6 +99,50 @@ public sealed class NotesSplittingTests
     }
 
     [Fact]
+    public async Task Drawings_are_asked_for_only_when_the_teacher_says_yes()
+    {
+        var asked = new ConcurrentBag<bool>();
+        var prompts = new ConcurrentBag<string>();
+        var ai = NotesAi.WithSender((request, _) =>
+        {
+            asked.Add(request.Draw);
+            prompts.Add(NotesAi.Prompt(request));
+            return Task.FromResult(new PartAnswer([new TeachingSlide("question", "Q")], new AiUsage(request.Model, 100, 50)));
+        }, NullLogger.Instance);
+
+        await ai.ConvertAsync("m", "Physics", "", "Motion", Chapter(2), null, SlideFormats.Numericals, "", DeckStyles.Mixed, default);
+        Assert.All(asked, Assert.False);
+        Assert.DoesNotContain(prompts, p => p.Contains("<drawings>"));
+
+        asked.Clear();
+        prompts.Clear();
+        await ai.ConvertAsync("m", "Physics", "", "Motion", Chapter(2), null, SlideFormats.Numericals, "", DeckStyles.Mixed, default, draw: true);
+        Assert.All(asked, Assert.True);
+        Assert.All(prompts, p => Assert.Contains("<drawings>", p));
+
+        // Drawing costs more, so the estimate says so.
+        Assert.True(AiCatalog.EstimateTokens(6_000, 0, false, draw: true).Output > AiCatalog.EstimateTokens(6_000, 0, false).Output);
+    }
+
+    [Fact]
+    public void Only_plain_svg_drawings_are_kept()
+    {
+        const string ok = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 800 500\"><defs><marker id=\"a\"><path d=\"M0 0L6 3L0 6z\"/></marker></defs><line x1=\"10\" y1=\"10\" x2=\"90\" y2=\"90\" stroke=\"#000\" marker-end=\"url(#a)\"/><text x=\"5\" y=\"20\">F</text></svg>";
+        Assert.Equal(ok, TeachingStudio.CleanDrawing(ok));
+        Assert.Null(TeachingStudio.CleanDrawing("<svg><script>alert(1)</script></svg>"));
+        Assert.Null(TeachingStudio.CleanDrawing("<svg><rect onload=\"alert(1)\" width=\"5\"/></svg>"));
+        Assert.Null(TeachingStudio.CleanDrawing("<svg><image href=\"https://x.test/a.png\"/></svg>"));
+        Assert.Null(TeachingStudio.CleanDrawing("<svg><foreignObject><div>x</div></foreignObject></svg>"));
+        Assert.Null(TeachingStudio.CleanDrawing("<svg><rect fill=\"url(https://x.test/p)\" width=\"5\"/></svg>"));
+        Assert.Null(TeachingStudio.CleanDrawing("not a drawing at all, just some words"));
+
+        // A drawing goes once the slide has its picture.
+        var slide = TeachingStudio.Clean(new TeachingSlide("diagram", "Draw the forces", Drawing: ok));
+        Assert.Equal(ok, slide.Drawing);
+        Assert.Null(TeachingStudio.Clean(slide with { Image = "data:image/png;base64," + new string('A', 40) }).Drawing);
+    }
+
+    [Fact]
     public async Task Parts_are_joined_in_order_and_their_tokens_all_charged()
     {
         var seen = new ConcurrentBag<int>();

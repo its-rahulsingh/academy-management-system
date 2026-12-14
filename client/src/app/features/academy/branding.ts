@@ -82,6 +82,28 @@ import { UI, readLogo } from '../../shared/ui';
       </div>
 
       <div class="email-identity">
+        <h3 class="section-title">Slides and PDFs</h3>
+        <p class="helper">
+          Printed in the footer of every Teaching Studio slide and PDF after the academy's name, like
+          <b>{{ footerPreview() }}</b>. Leave a field blank to leave it out.
+        </p>
+        <div class="two-fields">
+          <div>
+            <label for="shortAddress">Short address</label>
+            <input id="shortAddress" [(ngModel)]="shortAddress" maxlength="80" placeholder="e.g. Dahisar East" />
+          </div>
+          <div>
+            <label for="publicPhone">Phone number</label>
+            <input id="publicPhone" type="tel" [(ngModel)]="publicPhone" maxlength="32" placeholder="e.g. 98200 12345" />
+          </div>
+        </div>
+        <div class="button-row">
+          <button type="button" class="primary" (click)="saveContact()"
+            [disabled]="busy() || (shortAddress.trim() === b.shortAddress && publicPhone.trim() === b.publicPhone)">Save address and phone</button>
+        </div>
+      </div>
+
+      <div class="email-identity">
         <h3 class="section-title">Emails</h3>
         <p class="helper">
           Fee reminders, receipts and other emails to students show this name as the sender, and replies go to this address.
@@ -132,6 +154,8 @@ export class BrandingEditorComponent {
   protected senderName = '';
   protected replyTo = '';
   protected websiteUrl = '';
+  protected shortAddress = '';
+  protected publicPhone = '';
   protected testTo = inject(AuthService).user()?.email ?? '';
 
   constructor() {
@@ -146,6 +170,8 @@ export class BrandingEditorComponent {
         this.senderName = b.emailSenderName ?? '';
         this.replyTo = b.replyToEmail ?? '';
         this.websiteUrl = b.websiteUrl ?? '';
+        this.shortAddress = b.shortAddress ?? '';
+        this.publicPhone = b.publicPhone ?? '';
       },
       error: e => this.error.set(errorMessage(e)),
     });
@@ -192,6 +218,15 @@ export class BrandingEditorComponent {
   protected saveWebsite(): void {
     const url = this.websiteUrl.trim();
     this.run(this.api.put(`${this.endpoint()}/website`, { url }), url ? 'Website saved' : 'Website removed');
+  }
+
+  protected saveContact(): void {
+    this.run(this.api.put(`${this.endpoint()}/contact`, { address: this.shortAddress.trim(), phone: this.publicPhone.trim() }),
+      'Address and phone saved. They appear on slides the next time the page is opened.');
+  }
+
+  protected footerPreview(): string {
+    return [this.branding()?.name || 'Academy name', this.shortAddress.trim(), this.publicPhone.trim()].filter(Boolean).join('  |  ');
   }
 
   protected sendTest(): void {

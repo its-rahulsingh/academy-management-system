@@ -1,4 +1,4 @@
-import { MAX_IMAGE_CHARS, SlideFigure, TeachingSlide } from './teaching-model';
+import { MAX_IMAGE_CHARS, SlideFigure, TeachingSlide, canvasToSlideImage } from './teaching-model';
 
 /**
  * Diagrams cut out of the teacher's uploaded notes. For PDFs and photos the AI says where each slide's figure is
@@ -9,6 +9,52 @@ import { MAX_IMAGE_CHARS, SlideFigure, TeachingSlide } from './teaching-model';
 /** Slides waiting for a figure to be cut out. */
 export function hasFigures(slides: TeachingSlide[]): boolean {
   return slides.some(s => !!s.figure && !s.image);
+}
+
+export function hasDrawings(slides: TeachingSlide[]): boolean {
+  return slides.some(s => !!s.drawing && !s.image);
+}
+
+/**
+ * Turns the diagrams the AI drew (SVG) into slide pictures. The SVG is drawn as an image, where scripts and outside
+ * files never run or load, then painted on white and saved like any picture. Drawings that cannot be drawn are dropped.
+ */
+export async function drawFigures(slides: TeachingSlide[]): Promise<{ slides: TeachingSlide[]; added: number; failed: number }> {
+  let added = 0, failed = 0;
+  const out: TeachingSlide[] = [];
+  for (const s of slides) {
+    if (!s.drawing || s.image) { out.push(s); continue; }
+    try {
+      out.push({ ...s, image: await svgPicture(s.drawing), drawing: null });
+      added++;
+    } catch {
+      out.push({ ...s, drawing: null });
+      failed++;
+    }
+  }
+  return { slides: out, added, failed };
+}
+
+/** Draws an SVG at up to 1600 px wide on white and returns it as a slide picture. */
+export async function svgPicture(svg: string): Promise<string> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const i = new Image();
+    i.onload = () => resolve(i);
+    i.onerror = () => reject(new Error('The drawing could not be read.'));
+    i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  });
+  const box = /viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(svg);
+  const w = Number(box?.[1]) || img.naturalWidth || 800;
+  const h = Number(box?.[2]) || img.naturalHeight || 500;
+  const scale = 1600 / Math.max(w, h);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvasToSlideImage(canvas, true);
 }
 
 /** Cuts every slide's figure out of the uploaded file. Slides whose figure cannot be cut keep their text only. */
@@ -114,7 +160,8 @@ async function openPhoto(dataUrl: string): Promise<Source> {
 
 /** Cuts the figure's box (with a little margin) out of the page, as a JPEG under the slide picture limit. */
 function crop(page: HTMLCanvasElement, f: SlideFigure): string | null {
-  const pad = 0.015;
+  // A generous margin: the AI's boxes tend to clip labels and arrows at the edges.
+  const pad = 0.04;
   const left = Math.max(0, f.left - pad), top = Math.max(0, f.top - pad);
   const right = Math.min(1, f.left + f.width + pad), bottom = Math.min(1, f.top + f.height + pad);
   // A box this small is almost certainly a mistake, not a figure.

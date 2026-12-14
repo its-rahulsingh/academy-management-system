@@ -2722,11 +2722,23 @@ namespace Academy.Api.Data.Migrations
                         .HasColumnType("character varying(150)")
                         .HasColumnName("name");
 
+                    b.Property<string>("PublicPhone")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("public_phone");
+
                     b.Property<string>("ReplyToEmail")
                         .IsRequired()
                         .HasMaxLength(240)
                         .HasColumnType("character varying(240)")
                         .HasColumnName("reply_to_email");
+
+                    b.Property<string>("ShortAddress")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("short_address");
 
                     b.Property<string>("Status")
                         .IsRequired()

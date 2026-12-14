@@ -6,7 +6,7 @@ import { Api, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { DARK_INK, LIGHT_INK, SIZES, Stroke, Tool, compactStrokes, drawInk } from './teaching-ink';
 import { LiveLink, keepScreenAwake } from './teaching-live';
-import { LiveState, TeachingClass, TeachingDeck, TeachingSessionRow } from './teaching-model';
+import { LiveState, TeachingClass, TeachingDeck, TeachingSessionRow, templateOf } from './teaching-model';
 import { TeachingSlideComponent } from './teaching-slide';
 
 /** How long after the pen lifts the slide's writing is saved. */
@@ -40,7 +40,7 @@ const SAVE_AFTER_MS = 1500;
           <canvas #ink class="tp-ink" [class.drawing]="tool() !== 'off'" [class.erasing]="tool() === 'eraser'"
             (pointerdown)="down($event)" (pointermove)="move($event)" (pointerup)="up()" (pointercancel)="up()" (pointerleave)="up()"
             aria-label="Writing area"></canvas>
-          @if (blank()) { <div class="tp-blank" [class.light]="d.theme === 'Light'"><span>Paused</span></div> }
+          @if (blank()) { <div class="tp-blank" [class.light]="isLight()"><span>Paused</span></div> }
         </div>
       </div>
 
@@ -132,7 +132,8 @@ export class TeachingPresentComponent {
   protected readonly remoteUrl = `${location.origin}/remote/${this.id}`;
 
   protected readonly total = computed(() => (this.deck()?.slides.length ?? 0) + 1);
-  protected readonly colors = computed(() => (this.deck()?.theme === 'Light' ? LIGHT_INK : DARK_INK));
+  protected readonly isLight = computed(() => templateOf(this.deck()?.theme).light);
+  protected readonly colors = computed(() => (this.isLight() ? LIGHT_INK : DARK_INK));
   protected readonly academyName = computed(() => this.auth.tenant()?.name ?? '');
   protected readonly logoUrl = computed(() => this.auth.tenant()?.logoUrl ?? null);
 
@@ -164,7 +165,7 @@ export class TeachingPresentComponent {
     keepScreenAwake();
     const opened = (d: TeachingDeck) => {
       this.deck.set(d);
-      this.color.set((d.theme === 'Light' ? LIGHT_INK : DARK_INK)[0]);
+      this.color.set((templateOf(d.theme).light ? LIGHT_INK : DARK_INK)[0]);
       const state = this.link.state();
       if (state) this.slide.set(Math.min(state.slide, d.slides.length));
     };
@@ -302,7 +303,7 @@ export class TeachingPresentComponent {
     e.preventDefault();
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     const tool = this.tool();
-    const color = tool === 'highlighter' ? (this.deck()?.theme === 'Light' ? '#ffd400' : '#fff27a') : this.color();
+    const color = tool === 'highlighter' ? (this.isLight() ? '#ffd400' : '#fff27a') : this.color();
     this.drawing = { tool, color, size: SIZES[tool], points: this.point(e) };
     this.strokes().push(this.drawing);
     this.inkCount.set(this.strokes().length);

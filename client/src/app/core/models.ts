@@ -14,7 +14,7 @@ export interface Session {
   authenticated: boolean;
   user: { id: string; name: string; email: string; role: Role } | null;
   permissions: string[];
-  tenant: { id: string; code: string; name: string; tagline: string; logoUrl: string | null } | null;
+  tenant: { id: string; code: string; name: string; tagline: string; logoUrl: string | null; address?: string; phone?: string } | null;
   access: {
     allowed: boolean;
     status: string;
@@ -90,6 +90,10 @@ export interface Branding {
   replyToEmail: string;
   /** The academy's own website (with our Login button); account emails send people there to sign in. */
   websiteUrl: string;
+  /** A short address for the footer of slides and PDFs, such as "Dahisar East". */
+  shortAddress: string;
+  /** The phone number printed on slides and PDFs. */
+  publicPhone: string;
 }
 
 export interface PublicAcademy {

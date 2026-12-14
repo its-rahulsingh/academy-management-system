@@ -4,7 +4,7 @@ import { Api, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { UI } from '../../shared/ui';
 import { TeachingInkedSlideComponent } from '../teaching/teaching-ink';
-import { StudentClass, StudentClassRow, StudentNote, StudentNoteRow } from '../teaching/teaching-model';
+import { StudentClass, StudentClassRow, StudentNote, StudentNoteRow, templateOf } from '../teaching/teaching-model';
 import { downloadPdf, pdfName } from '../teaching/teaching-pdf';
 import { downloadPptx } from '../teaching/teaching-pptx';
 import { TeachingSlideComponent } from '../teaching/teaching-slide';
@@ -35,7 +35,7 @@ import { TeachingSlideComponent } from '../teaching/teaching-slide';
           <div class="sn-grid">
             @for (n of c.notes; track n.id) {
               <a class="sn-card" [routerLink]="['/student/notes', n.id]" [style.--accent]="n.accent">
-                <span class="sn-swatch" [class.light]="n.theme === 'Light'"><b>{{ n.subject }}</b></span>
+                <span class="sn-swatch" [style.background]="bgOf(n.theme)" [class.light]="lightOf(n.theme)"><b>{{ n.subject }}</b></span>
                 <strong>{{ n.title }}</strong>
                 <small>{{ n.slideCount }} slides{{ n.teacher ? ' · ' + n.teacher : '' }}</small>
                 <small class="muted">Shared {{ n.publishedAtUtc | day }}{{ n.shareAnswers ? ' · with answers' : '' }}</small>
@@ -72,6 +72,8 @@ import { TeachingSlideComponent } from '../teaching/teaching-slide';
   `],
 })
 export class StudentNotesComponent {
+  protected bgOf(theme: string): string { return templateOf(theme).bg; }
+  protected lightOf(theme: string): boolean { return templateOf(theme).light; }
   private readonly api = inject(Api);
   protected readonly notes = signal<StudentNoteRow[]>([]);
   protected readonly loaded = signal(false);
@@ -238,7 +240,7 @@ export class StudentNoteComponent {
     if (!n) return;
     this.exporting.set(true);
     try {
-      await downloadPptx(n, { name: this.academyName(), logoUrl: this.logoUrl() });
+      await downloadPptx(n, { name: this.academyName(), logoUrl: this.logoUrl(), address: this.auth.tenant()?.address, phone: this.auth.tenant()?.phone });
     } catch {
       this.error.set('The file could not be created. Please try again.');
     } finally {

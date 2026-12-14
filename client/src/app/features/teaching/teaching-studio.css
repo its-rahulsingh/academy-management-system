@@ -142,3 +142,10 @@
 .ts-style b { font-size: 14px; }
 .ts-style small { color: var(--muted, #667085); line-height: 1.35; }
 @media (max-width: 720px) { .ts-styles { grid-template-columns: 1fr; } }
+
+/* Colour templates: a small preview of each board. */
+.ts-templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.ts-template { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 10px; border-radius: 10px; border: 2px solid rgba(23, 36, 58, .15); cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 700; text-align: left; }
+.ts-template i { flex: none; width: 14px; height: 14px; border-radius: 50%; }
+.ts-template.on { border-color: var(--primary, #5a48d8); box-shadow: 0 0 0 2px #fff inset; }
+.ts-draw { margin-top: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
