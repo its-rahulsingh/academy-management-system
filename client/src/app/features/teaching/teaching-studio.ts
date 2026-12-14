@@ -1025,6 +1025,13 @@ export class TeachingStudioComponent {
     this.note.update(n => [n, working].filter(Boolean).join(' '));
     let slides = deck.slides;
     const done: string[] = [];
+    // The AI's clean drawings come first; figures are cut from the file only for slides still without a picture.
+    if (hasDrawings(slides)) {
+      const drawn = await drawFigures(slides);
+      slides = drawn.slides;
+      if (drawn.added) done.push(`The AI drew ${drawn.added} diagram${drawn.added === 1 ? '' : 's'}: check each one, and use Edit picture or Change picture if one is wrong.`);
+      if (drawn.failed) done.push(`${drawn.failed} drawing${drawn.failed === 1 ? '' : 's'} could not be used.`);
+    }
     if (upload && hasFigures(slides)) {
       try {
         const cut = await cutFigures(slides, upload.dataUrl, upload.name);
@@ -1033,12 +1040,6 @@ export class TeachingStudioComponent {
       } catch {
         done.push('The diagrams could not be cut from the file; add pictures to those slides by hand.');
       }
-    }
-    if (hasDrawings(slides)) {
-      const drawn = await drawFigures(slides);
-      slides = drawn.slides;
-      if (drawn.added) done.push(`The AI drew ${drawn.added} diagram${drawn.added === 1 ? '' : 's'}: check each one, and use Edit picture or Change picture if one is wrong.`);
-      if (drawn.failed) done.push(`${drawn.failed} drawing${drawn.failed === 1 ? '' : 's'} could not be used.`);
     }
     this.note.update(without);
     const message = () => this.note.update(n => [n, ...done].filter(Boolean).join(' '));

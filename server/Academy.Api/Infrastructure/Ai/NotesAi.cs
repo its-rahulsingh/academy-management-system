@@ -434,8 +434,12 @@ public sealed class NotesAi
         <drawings>
         The teacher asked you to DRAW diagrams. Give a slide a "drawing" when a diagram would really help the class
         (a free-body diagram, vectors, a circle with radius and velocity, an incline, a ray diagram, a circuit, a graph,
-        a cell, a flowchart, a labelled apparatus) and the attachment has no figure for it ("figure" wins when there is one).
-        Most slides need none; a key-points or MCQ slide rarely does.
+        a cell, a flowchart, a labelled apparatus).
+        - When the slide uses a figure from the attachment, REDRAW that figure as the "drawing": the same shapes,
+          arrows, angles and labels, drawn clean, without the text, banners or watermarks around it. Still give its
+          "figure" box too: the box is used only if the drawing cannot be shown.
+        - When the attachment has no figure but a diagram would help, draw one.
+        Most other slides need none; a key-points or MCQ slide rarely does.
         A "drawing" is one complete SVG document, a clean textbook line diagram:
         - <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500">, first a white <rect width="800" height="500" fill="#fff"/>.
         - Only these elements: g, defs, marker, line, polyline, polygon, path, rect, circle, ellipse, text, tspan.
