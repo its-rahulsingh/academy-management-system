@@ -90,7 +90,8 @@ export const guestOnly: CanActivateFn = (_route, state) => {
   const router = inject(Router);
   if (auth.known()) return auth.session().authenticated ? router.parseUrl(auth.homeUrl()) : true;
   void auth.ready().then(session => {
-    if (session.authenticated && router.url === state.url) void router.navigateByUrl(auth.homeUrl());
+    // `!router.navigated`: the answer can arrive before the first page has finished opening (the mobile app's start).
+    if (session.authenticated && (router.url === state.url || !router.navigated)) void router.navigateByUrl(auth.homeUrl());
   });
   return true;
 };

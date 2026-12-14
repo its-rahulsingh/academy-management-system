@@ -429,6 +429,12 @@ Optional, each works without the other:
 - **Razorpay (`Razorpay__*`)** – online payment of subscription invoices. Until configured, academies pay you directly and you click *Mark paid*.
   Set the webhook URL in Razorpay to `https://<your-site>/api/billing/webhooks/razorpay` (events `payment.captured`, `order.paid`).
 
+## Mobile apps
+
+Android and iOS apps for every login (owner, academy staff, faculty, students) live in `mobile/`: a native shell around this
+website that adds downloads, printing, the back button, camera and location, and a 30-day sign-in. See
+[mobile/README.md](mobile/README.md).
+
 ## Run locally
 
 Needs .NET SDK 10, Node 20.19+/22.12+, PostgreSQL.

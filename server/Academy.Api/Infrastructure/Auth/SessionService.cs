@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Academy.Api.Data;
 using Academy.Api.Domain;
 using Academy.Api.Infrastructure.Tenancy;
@@ -51,6 +52,15 @@ public sealed class SessionService(IMemoryCache cache, IPasswordHasher<AppUser> 
     public bool VerifyPassword(AppUser user, string password) =>
         hasher.VerifyHashedPassword(user, user.PasswordHash, password) != PasswordVerificationResult.Failed;
 
+    /// <summary>How long a sign-in from the Android or iOS app lasts while it is used (sliding): phones are personal, and
+    /// signing in again every day would make the app useless. Disabling the user or changing the password still ends it at once.</summary>
+    public static readonly TimeSpan MobileAppSession = TimeSpan.FromDays(30);
+
+    private static readonly Regex MobileAppAgent = new(@"\b(Ojas|SchoolFlow)Mobile/\d", RegexOptions.Compiled);
+
+    /// <summary>The apps add "OjasMobile/1.0" or "SchoolFlowMobile/1.0" to their user agent (mobile/capacitor.config.js).</summary>
+    public static bool IsMobileApp(HttpContext http) => MobileAppAgent.IsMatch(http.Request.Headers.UserAgent.ToString());
+
     public Task SignInAsync(HttpContext http, AppUser user)
     {
         var claims = new List<Claim>
@@ -65,7 +75,11 @@ public sealed class SessionService(IMemoryCache cache, IPasswordHasher<AppUser> 
         if (user.MustChangePassword) claims.Add(new Claim(AppClaims.MustChangePassword, "true"));
 
         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
-        return http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
+        // A browser keeps the sign-in until it is closed (or 8 hours unused); the app keeps it across restarts.
+        var properties = IsMobileApp(http)
+            ? new AuthenticationProperties { IsPersistent = true, ExpiresUtc = DateTimeOffset.UtcNow.Add(MobileAppSession) }
+            : null;
+        return http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity), properties);
     }
 
     /// <summary>Call after disabling a user or changing a password so this server rejects old cookies immediately.</summary>

@@ -530,8 +530,11 @@ label.subject-chip small { font-size: 10px; color: #a0a4b4; font-weight: 500; }
 }
 @media (max-width: 560px) {
   .teacher-top { flex-wrap: wrap; }
-  .teacher-nav { width: 100%; }
-  .teacher-nav a { flex: 1; justify-content: center; padding: 9px 8px; }
+  /* More links than fit on a phone: the row scrolls sideways instead of widening the page. */
+  .teacher-nav { width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .teacher-nav::-webkit-scrollbar { display: none; }
+  .teacher-nav a { flex: 1 0 auto; justify-content: center; padding: 9px 8px; }
+  .teacher-nav .round { flex: 0 0 auto; }
   .teacher-hero { padding: 20px; }
   .teacher-hero h1 { font-size: 22px; }
   .hero-art { display: none; }

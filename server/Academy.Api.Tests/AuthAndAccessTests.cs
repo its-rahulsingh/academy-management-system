@@ -25,6 +25,30 @@ public sealed class AuthAndAccessTests(AppFactory factory)
     }
 
     [Fact]
+    public async Task The_mobile_app_stays_signed_in_and_a_browser_does_not()
+    {
+        var academy = await factory.NewAcademyAsync();
+        async Task<string> AuthCookieAsync(string userAgent)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login")
+            {
+                Content = JsonContent.Create(new { academyCode = academy.Code, email = $"admin@{academy.Code}.test", password = AppFactory.Password }),
+            };
+            request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
+            var response = await factory.NewBrowser().SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return response.Headers.GetValues("Set-Cookie").Single(c => c.Contains(".Auth=", StringComparison.Ordinal));
+        }
+
+        var browser = await AuthCookieAsync("Mozilla/5.0 (Linux; Android 16) Chrome/133.0 Mobile Safari/537.36");
+        var app = await AuthCookieAsync("Mozilla/5.0 (Linux; Android 16; wv) Chrome/133.0 Mobile Safari/537.36 OjasMobile/1.0 SchoolFlowMobile/1.0");
+
+        Assert.DoesNotContain("expires=", browser, StringComparison.OrdinalIgnoreCase);
+        var expires = DateTimeOffset.Parse(app.Split(';').Select(p => p.Trim()).Single(p => p.StartsWith("expires=", StringComparison.OrdinalIgnoreCase))[8..]);
+        Assert.InRange(expires - DateTimeOffset.UtcNow, TimeSpan.FromDays(29), TimeSpan.FromDays(31));
+    }
+
+    [Fact]
     public async Task Login_needs_the_right_academy_code()
     {
         var a = await factory.NewAcademyAsync();
