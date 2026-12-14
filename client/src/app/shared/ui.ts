@@ -1,4 +1,4 @@
-import { Component, Pipe, PipeTransform, computed, effect, input, output, signal } from '@angular/core';
+import { AfterViewInit, Component, Directive, ElementRef, OnDestroy, Pipe, PipeTransform, computed, effect, inject, input, output, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { EmptyComponent, SkeletonComponent } from './skeleton';
@@ -238,7 +238,49 @@ export function readLogo(file: File): Promise<string> {
 }
 
 /** Everything a typical screen's template needs, so components import one list. */
+/**
+ * A Show / Hide button inside every password box, so people can check what they typed (most of them sign in on a phone).
+ * It applies to any `<input type="password">` in a component that imports `UI` (or this directive). The box is wrapped
+ * in a span so the button can sit at its right edge; Angular still owns the input itself.
+ */
+@Directive({ selector: 'input[type=password]' })
+export class PasswordToggleDirective implements AfterViewInit, OnDestroy {
+  private readonly input: HTMLInputElement = inject(ElementRef).nativeElement;
+  private wrapper?: HTMLSpanElement;
+
+  ngAfterViewInit(): void {
+    const input = this.input;
+    if (!input.parentNode || input.parentElement?.classList.contains('password-field')) return;
+    const wrapper = document.createElement('span');
+    wrapper.className = 'password-field';
+    input.parentNode.insertBefore(wrapper, input);
+    wrapper.appendChild(input);
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'password-toggle';
+    const show = () => {
+      const visible = input.type === 'text';
+      button.textContent = visible ? 'Hide' : 'Show';
+      button.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
+      button.setAttribute('aria-pressed', String(visible));
+    };
+    button.addEventListener('click', () => {
+      input.type = input.type === 'password' ? 'text' : 'password';
+      show();
+      input.focus();
+    });
+    show();
+    wrapper.appendChild(button);
+    this.wrapper = wrapper;
+  }
+
+  ngOnDestroy(): void {
+    this.wrapper?.remove();
+  }
+}
+
 export const UI = [
-  FormsModule, DecimalPipe, MoneyPipe, DayPipe, ModalComponent, ReasonDialogComponent, PagerComponent, StatusComponent, BrandMarkComponent,
+  FormsModule, PasswordToggleDirective, DecimalPipe, MoneyPipe, DayPipe, ModalComponent, ReasonDialogComponent, PagerComponent, StatusComponent, BrandMarkComponent,
   SkeletonComponent, EmptyComponent,
 ] as const;

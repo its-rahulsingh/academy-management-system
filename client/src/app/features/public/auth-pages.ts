@@ -4,13 +4,13 @@ import { Router, RouterLink } from '@angular/router';
 import { Api, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { PublicAcademy } from '../../core/models';
-import { BrandMarkComponent } from '../../shared/ui';
+import { BrandMarkComponent, PasswordToggleDirective } from '../../shared/ui';
 
 const MIN_PASSWORD = 5;
 
 @Component({
   selector: 'app-login',
-  imports: [FormsModule, RouterLink, BrandMarkComponent],
+  imports: [FormsModule, RouterLink, BrandMarkComponent, PasswordToggleDirective],
   template: `
     <div class="login-page">
       <div class="login-intro">
@@ -179,7 +179,7 @@ export class ForgotPasswordComponent implements OnInit {
 
 @Component({
   selector: 'app-reset-password',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, PasswordToggleDirective],
   template: `
     <div class="login-page single">
       <form class="login-card" (ngSubmit)="submit()">
