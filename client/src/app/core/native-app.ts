@@ -6,7 +6,7 @@
  * - every file link (`<a download>`, a generated file, or a link to `/api/...` such as an Excel export or a bill photo)
  *   is fetched, saved to the app's cache and handed to the phone's share sheet (save to Files, open in Excel, WhatsApp...);
  * - `window.print()` opens the phone's print dialog (which can also save as PDF);
- * - the back button closes an open dialog first, then goes back, and leaves the app on the first screen;
+ * - the back button closes an open dialog or menu first, then goes back, and leaves the app on the first screen;
  * - the public home page is skipped: the app opens on the sign-in page.
  *
  * The shell adds `<AppName>Mobile/<version>` to the user agent, so the app is recognised before its native bridge loads.
@@ -79,6 +79,8 @@ export function startNativeApp(notify: Notifier): void {
   void plugins().then(p => p['App']?.addListener('backButton', () => {
     const close = Array.from(document.querySelectorAll<HTMLButtonElement>('.modal-backdrop .modal-header button[aria-label="Close"]')).pop();
     if (close) { close.click(); return; }
+    const menu = document.querySelector<HTMLButtonElement>('.menu-open [data-menu-close], .nav-open [data-menu-close]');
+    if (menu) { menu.click(); return; }
     const home = homeOf(location.pathname);
     if (location.pathname === home) { p['App'].exitApp(); return; }
     const before = location.href;

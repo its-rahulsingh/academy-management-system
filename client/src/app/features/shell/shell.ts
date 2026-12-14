@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AcademicYearService } from '../../core/academic-year.service';
 import { Notify, errorMessage } from '../../core/api';
@@ -119,10 +119,12 @@ const PLATFORM_NAV: NavEntry[] = [
 /** Frame around every signed-in screen: navigation, account controls, notices. Used by academies and by the owner. */
 @Component({
   selector: 'app-shell',
+  host: { '(document:keydown.escape)': 'navOpen.set(false)' },
   imports: [RouterOutlet, RouterLink, RouterLinkActive, UI, UniversalSearchComponent],
   template: `
-    <div class="shell">
-      <aside class="sidebar no-print">
+    <div class="shell" [class.menu-open]="navOpen()">
+      <aside id="main-menu" class="sidebar no-print">
+        <button type="button" class="drawer-close" data-menu-close aria-label="Close menu" (click)="navOpen.set(false)">✕</button>
         <div class="side-brand">
           <app-brand-mark [name]="auth.tenant()?.name ?? 'Ojas'" [logoUrl]="auth.tenant() ? (auth.tenant()?.logoUrl ?? null) : 'ojas-logo.svg'" />
           <div>
@@ -173,11 +175,12 @@ const PLATFORM_NAV: NavEntry[] = [
         </div>
       </aside>
 
+      <div class="nav-backdrop no-print" (click)="navOpen.set(false)"></div>
       <main class="main">
         <header class="mobile-top no-print">
+          <button type="button" class="menu-toggle" aria-controls="main-menu" [attr.aria-expanded]="navOpen()" aria-label="Open menu" (click)="navOpen.set(true)">☰</button>
           <app-brand-mark [name]="auth.tenant()?.name ?? 'Ojas'" [logoUrl]="auth.tenant() ? (auth.tenant()?.logoUrl ?? null) : 'ojas-logo.svg'" /><strong>{{ auth.tenant()?.name ?? 'Ojas' }}</strong>
           <app-universal-search variant="round" [pages]="searchPages()" [endpoint]="searchEndpoint()" [placeholder]="searchPlaceholder()" />
-          <button type="button" (click)="signOut()">Sign out</button>
         </header>
         <div class="page">
           @if (years.selected(); as year) {
@@ -250,6 +253,10 @@ export class ShellComponent {
   protected readonly notify = inject(Notify);
   protected readonly years = inject(AcademicYearService);
   private readonly router = inject(Router);
+  /** Phones: the side menu is a drawer behind the ☰ button (styles.css, max-width 700px). Opening a page closes it. */
+  protected readonly navOpen = signal(false);
+  private readonly closeNavOnPage = this.router.events.subscribe(e => { if (e instanceof NavigationEnd) this.navOpen.set(false); });
+  private readonly lockScroll = effect(() => document.documentElement.classList.toggle('nav-locked', this.navOpen()));
 
   protected readonly billingPermission = Permission.BillingManage;
   protected readonly passwordOpen = signal(false);

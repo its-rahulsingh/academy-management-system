@@ -174,19 +174,24 @@ td small { display: block; font-size: 9px; color: #a9acbc; margin-top: 4px; }
   .report-grid { grid-template-columns: repeat(3,1fr); }
 }
 @media(max-width:700px) {
+  /* Phones: the side menu slides in from the left behind the ☰ button (ShellComponent.navOpen). */
   .shell { display: block; }
-  .sidebar { width: 100%; height: auto; min-height: 0; position: sticky; top: 0; z-index: 10; border-bottom: 1px solid #e8eaf4; }
-  .sidebar .side-brand, .sidebar-caption, .sidebar-foot { display: none; }
-  .sidebar nav { display: flex; overflow-x: auto; overflow-y: hidden; flex-direction: row; flex: none; padding: 7px; gap: 2px; }
-  .nav-item { width: auto; flex-shrink: 0; padding: 8px; font-size: 10px; white-space: nowrap; gap: 4px; }
-  .nav-ico { font-size: 12px; width: auto; }
-  .nav-group { display: flex; flex-shrink: 0; align-items: center; }
-  .nav-parent .nav-label { flex: none; }
-  .nav-children { flex-direction: row; margin: 0 4px 0 0; padding-left: 4px; border-left: 2px solid #dcd9ff; gap: 2px; }
-  .nav-child { padding: 8px; font-size: 10px; }
-  .mobile-top { display: flex; align-items: center; padding: 10px 15px; background: white; gap: 8px; font-size: 12px; }
-  .mobile-top .brand-mark { height: 24px; width: 24px; font-size: 13px; }
-  .mobile-top button { margin-left: auto; font-size: 10px; color: #8f95a6; }
+  .sidebar { position: fixed; top: 0; bottom: 0; left: 0; z-index: 60; width: min(300px, 86vw); height: 100%; min-height: 0;
+    border-right: none; box-shadow: 0 0 40px #0f123533; transform: translateX(-105%); transition: transform .22s ease; visibility: hidden; }
+  .shell.menu-open .sidebar { transform: none; visibility: visible; }
+  .side-brand { padding: 18px 52px 18px 16px; }
+  .side-search { display: none; }
+  .sidebar nav { padding: 0 10px 12px; }
+  .nav-item { padding: 13px 12px; font-size: 14px; }
+  .nav-child { padding: 11px 12px; font-size: 13px; }
+  .drawer-close { display: block; position: absolute; top: 14px; right: 12px; width: 38px; height: 38px; border-radius: 10px; background: #f1f2f7; color: #4b5068; font-size: 16px; }
+  .nav-backdrop { display: none; }
+  .shell.menu-open .nav-backdrop { display: block; position: fixed; inset: 0; z-index: 55; background: #0f123566; }
+  html.nav-locked { overflow: hidden; }
+  .mobile-top { display: flex; position: sticky; top: 0; z-index: 15; align-items: center; padding: 10px 12px; background: white; gap: 10px; font-size: 14px; border-bottom: 1px solid #e8eaf4; }
+  .mobile-top strong { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .mobile-top .brand-mark { height: 28px; width: 28px; font-size: 14px; flex-shrink: 0; }
+  .menu-toggle { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px; background: #f1f2f7; color: #2c2a5a; font-size: 19px; }
   .page { padding: 18px 13px; }
   .page-header { align-items: start; flex-direction: column; }
   .page-header h1 { font-size: 22px; }
@@ -529,12 +534,6 @@ label.subject-chip small { font-size: 10px; color: #a0a4b4; font-weight: 500; }
   .teacher-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 560px) {
-  .teacher-top { flex-wrap: wrap; }
-  /* More links than fit on a phone: the row scrolls sideways instead of widening the page. */
-  .teacher-nav { width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .teacher-nav::-webkit-scrollbar { display: none; }
-  .teacher-nav a { flex: 1 0 auto; justify-content: center; padding: 9px 8px; }
-  .teacher-nav .round { flex: 0 0 auto; }
   .teacher-hero { padding: 20px; }
   .teacher-hero h1 { font-size: 22px; }
   .hero-art { display: none; }
@@ -849,3 +848,24 @@ app-universal-search { display: block; }
 .password-field > input::-ms-reveal { display: none; }
 .password-toggle { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: #5447de; font-size: 12px; font-weight: 700; cursor: pointer; }
 .password-toggle:hover, .password-toggle:focus-visible { background: #f1f0fe; }
+
+/* The ☰ buttons and the drawer's ✕ only show on phones (see the max-width rules). */
+:where(.menu-toggle, .drawer-close, .nav-backdrop) { display: none; }
+
+/* Phones: the portal's links fold into a menu under the top bar (PortalShellComponent.navOpen). */
+@media (max-width: 760px) {
+  .teacher-top { flex-wrap: wrap; gap: 10px; padding: 10px 12px; }
+  .teacher-brand { flex: 1; }
+  .teacher-top .menu-toggle { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 12px; background: #f1f2f7; color: #2c2a5a; font-size: 19px; }
+  .teacher-top.nav-open .menu-toggle { background: #2c2a5a; color: white; }
+  .teacher-nav { width: 100%; flex-wrap: wrap; gap: 6px; }
+  /* Folded: only the child picker stays in view, so parents can switch child in one tap. */
+  .teacher-top:not(.nav-open) .teacher-nav > :not(.child-pick) { display: none; }
+  .teacher-top:not(.nav-open) .teacher-nav:not(:has(.child-pick)) { display: none; }
+  .teacher-nav .year-pick { width: 100%; }
+  .teacher-top.nav-open .teacher-nav { max-height: calc(100vh - 80px); overflow-y: auto; padding: 6px 0 4px; }
+  .teacher-top.nav-open .teacher-nav a { width: 100%; padding: 14px 14px; font-size: 15px; border-radius: 12px; }
+  .teacher-nav .round { width: 44px; height: 44px; }
+  .teacher-menu { position: static; width: 100%; box-shadow: none; margin-top: 4px; }
+  html.nav-locked { overflow: hidden; }
+}

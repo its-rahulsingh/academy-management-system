@@ -1,5 +1,5 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Api, Notify, errorMessage } from '../../core/api';
 import { PortalYear, PortalYearService } from '../../core/portal-year';
 import { AuthService } from '../../core/auth.service';
@@ -28,10 +28,11 @@ const PORTAL_NAV = {
  */
 @Component({
   selector: 'app-portal-shell',
+  host: { '(document:keydown.escape)': 'navOpen.set(false)' },
   imports: [RouterOutlet, RouterLink, RouterLinkActive, UI, UniversalSearchComponent],
   template: `
     <div class="teacher">
-      <header class="teacher-top no-print">
+      <header class="teacher-top no-print" [class.nav-open]="navOpen()">
         <div class="teacher-brand">
           <app-brand-mark [name]="auth.tenant()?.name ?? 'Ojas'" [logoUrl]="auth.tenant()?.logoUrl ?? null" />
           <div>
@@ -41,7 +42,9 @@ const PORTAL_NAV = {
             }
           </div>
         </div>
-        <nav class="teacher-nav" aria-label="Portal">
+        <button type="button" class="menu-toggle" data-menu-close aria-controls="portal-nav" [attr.aria-expanded]="navOpen()"
+          [attr.aria-label]="navOpen() ? 'Close menu' : 'Open menu'" (click)="navOpen.set(!navOpen())">{{ navOpen() ? '✕' : '☰' }}</button>
+        <nav id="portal-nav" class="teacher-nav" aria-label="Portal">
           @if (yearService.years().length > 1) {
             <select class="year-pick" aria-label="Academic year" [ngModel]="shownYear()" (ngModelChange)="yearService.selected.set($event)">
               @for (y of yearService.years(); track y.id) {
@@ -148,6 +151,10 @@ export class PortalShellComponent {
   private readonly router = inject(Router);
 
   protected readonly menuOpen = signal(false);
+  /** Phones: the links fold behind the ☰ button (styles.css, max-width 760px). Opening a page closes the menu. */
+  protected readonly navOpen = signal(false);
+  private readonly closeNavOnPage = this.router.events.subscribe(e => { if (e instanceof NavigationEnd) this.navOpen.set(false); });
+  private readonly lockScroll = effect(() => document.documentElement.classList.toggle('nav-locked', this.navOpen()));
   protected readonly passwordOpen = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
