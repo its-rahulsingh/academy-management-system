@@ -24,6 +24,10 @@ services:
         sync: false # Resend API key (re_...). Copy it from the old service.
       - key: Email__FromAddress
         sync: false # Sender address verified in Resend. Copy it from the old service.
+      - key: Push__FirebaseServiceAccount
+        sync: false # Optional: Firebase service account key (JSON or base64) so notifications pop up on Android phones. See mobile/README.md.
+      - key: Push__ApnsKey
+        sync: false # Optional, for iPhones: the APNs .p8 key (or base64), with Push__ApnsKeyId, Push__ApnsTeamId, Push__ApnsBundleId.
       - key: Proxy__SharedKey
         sync: false # Only when the website is on Cloudflare Pages: the same secret as PROXY_SHARED_KEY there.
       - key: Email__FromName

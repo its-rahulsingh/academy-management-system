@@ -197,7 +197,7 @@ interface VoidTarget {
               <button type="button" class="secondary" (click)="openSettle(d.student)">Settle balance</button>
             }
           }
-          @if (can(permission.RemindersSend) && d.student.pending > 0 && d.student.email) {
+          @if (can(permission.RemindersSend) && d.student.pending > 0) {
             <button type="button" class="secondary" (click)="remind(d.student)">✉ Send reminder</button>
           }
           @if (can(permission.StudentsWrite)) {
@@ -519,18 +519,18 @@ export class StudentsComponent {
 
   protected remind(student: Student): void {
     this.api.post(`students/${student.id}/reminder`).subscribe({
-      next: () => this.notify.success(`Reminder queued for ${student.email}`),
+      next: () => this.notify.success(student.email ? `Reminder sent to ${student.email} and the app` : 'Reminder sent in the app'),
       error: e => this.detailError.set(errorMessage(e)),
     });
   }
 
   protected remindAll(): void {
-    if (!confirm('Email a fee reminder to every active student who has dues and an email address?')) return;
+    if (!confirm('Send a fee reminder to every active student who has dues, by email and in the app?')) return;
     this.reminding.set(true);
     this.api.post<{ queued: number }>('students/reminders').subscribe({
       next: result => {
         this.reminding.set(false);
-        this.notify.success(result.queued ? `${result.queued} reminder(s) queued` : 'No students with dues have an email address');
+        this.notify.success(result.queued ? `${result.queued} reminder(s) sent` : 'No students with dues have an email address or app login');
       },
       error: e => {
         this.reminding.set(false);

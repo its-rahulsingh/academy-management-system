@@ -7,6 +7,8 @@
  *   is fetched, saved to the app's cache and handed to the phone's share sheet (save to Files, open in Excel, WhatsApp...);
  * - `window.print()` opens the phone's print dialog (which can also save as PDF);
  * - the back button closes an open dialog or menu first, then goes back, and leaves the app on the first screen;
+ * - notifications pop up on the phone (once the app is built with push set up: see mobile/README.md), and tapping one
+ *   opens its page;
  * - the public home page is skipped: the app opens on the sign-in page.
  *
  * The shell adds `<AppName>Mobile/<version>` to the user agent, so the app is recognised before its native bridge loads.
@@ -79,7 +81,7 @@ export function startNativeApp(notify: Notifier): void {
   void plugins().then(p => p['App']?.addListener('backButton', () => {
     const close = Array.from(document.querySelectorAll<HTMLButtonElement>('.modal-backdrop .modal-header button[aria-label="Close"]')).pop();
     if (close) { close.click(); return; }
-    const menu = document.querySelector<HTMLButtonElement>('.menu-open [data-menu-close], .nav-open [data-menu-close]');
+    const menu = document.querySelector<HTMLButtonElement>('.bell-panel [data-menu-close], .menu-open [data-menu-close], .nav-open [data-menu-close]');
     if (menu) { menu.click(); return; }
     const home = homeOf(location.pathname);
     if (location.pathname === home) { p['App'].exitApp(); return; }
@@ -158,4 +160,49 @@ function base64(blob: Blob): Promise<string> {
     reader.onerror = () => reject(new Error('The file could not be read.'));
     reader.readAsDataURL(blob);
   });
+}
+
+export interface PushHooks {
+  /** The phone's push address, to send to the server for the signed-in login. */
+  registered(token: string, platform: string): void;
+  /** A notification arrived while the app was open. */
+  received(title: string): void;
+  /** The user tapped a notification. */
+  opened(link: string | null, studentId: string | null): void;
+}
+
+let pushHooks: PushHooks | null = null;
+let pushListening = false;
+let pushToken = '';
+
+/** The phone's push address once registered (removed from the login at sign-out). */
+export function currentPushToken(): string {
+  return pushToken;
+}
+
+/**
+ * Asks permission to show notifications and registers this phone for them. Called after each sign-in. Does nothing in a
+ * browser, in an app built before push existed, or in an Android build without its Firebase file (see mobile/README.md).
+ */
+export async function enablePush(hooks: PushHooks): Promise<void> {
+  pushHooks = hooks;
+  const p = await plugins();
+  const push = p['PushNotifications'];
+  if (!push) return;
+  const ready = await p['AppPrint']?.pushReady?.().then((r: { ready: boolean }) => r.ready).catch(() => false);
+  if (!ready) return;
+  const platform = bridge()?.getPlatform?.() ?? 'android';
+  if (!pushListening) {
+    pushListening = true;
+    await push.addListener('registration', (t: { value: string }) => { pushToken = t.value; pushHooks?.registered(t.value, platform); });
+    await push.addListener('registrationError', (e: unknown) => console.warn('Push registration failed', e));
+    await push.addListener('pushNotificationReceived', (n: { title?: string }) => pushHooks?.received(n.title ?? ''));
+    await push.addListener('pushNotificationActionPerformed', (a: { notification?: { data?: Record<string, string> } }) => {
+      const data = a.notification?.data ?? {};
+      pushHooks?.opened(data['link'] ?? null, data['studentId'] ?? null);
+    });
+  }
+  let permission = await push.checkPermissions();
+  if (permission.receive === 'prompt' || permission.receive === 'prompt-with-rationale') permission = await push.requestPermissions();
+  if (permission.receive === 'granted') await push.register();
 }

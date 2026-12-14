@@ -88,6 +88,39 @@ Version numbers: Android `versionCode` / `versionName` in `android/app/build.gra
 Raise them for every store upload. A store update is only needed when the native shell changes; website changes reach
 the apps immediately.
 
+## Notifications
+
+Every login has a bell (top bar, or beside the name in the office side menu) listing its notifications: fee receipts and reminders, faculty payouts, marks, absence from a lecture, leave requests and decisions, and notices from the office.
+The office sends notices from **Administration → Notices** (to everyone, all students, one class, the teachers or the
+office), and **Send a test to me** there checks the whole chain. The bell works on the website and in the apps with
+nothing to set up.
+
+To also make notifications **pop up on phones**, set up the two delivery services once. Until then the apps run normally,
+skip asking for notification permission, and everything still appears under the bell.
+
+**Android (Firebase Cloud Messaging, free):**
+
+1. In the [Firebase console](https://console.firebase.google.com) create a project (Google Analytics not needed), then
+   *Add app → Android* with package name `in.ojas.academy`. Download `google-services.json` and put it at
+   `mobile/android/app/google-services.json`. It identifies the app, not a secret, and can be committed.
+2. Rebuild the app (`npm run android`, or the release build). The build picks the file up by itself.
+3. Firebase console → Project settings → *Service accounts* → **Generate new private key**. This JSON file **is a
+   secret**: never commit it. On the server set `Push__FirebaseServiceAccount` to its contents (or the contents
+   base64-encoded) and restart.
+
+**iPhone (Apple Push Notification service):**
+
+1. Apple Developer → *Certificates, IDs & Profiles → Keys* → create a key with **Apple Push Notifications service**.
+   Download the `.p8` file once (a secret) and note its *Key ID* and your *Team ID*.
+2. In Xcode: target *App* → *Signing & Capabilities* → **+ Capability → Push Notifications**.
+3. On the server set `Push__ApnsKey` (the `.p8` contents, or base64), `Push__ApnsKeyId`, `Push__ApnsTeamId` and
+   `Push__ApnsBundleId` = `in.ojas.academy`. For an app run from Xcode also set `Push__ApnsSandbox` = `true`;
+   TestFlight and App Store builds use the default (`false`).
+
+After either one: sign in to the app on a phone, allow notifications when asked, and use **Send a test to me**.
+Signing out stops the phone receiving that login's notifications; a phone gets only the notifications of the login
+signed in on it.
+
 ## Launch checklist (the team does these; they need the company's accounts)
 
 1. **Decide the app id before the first upload**: it is `in.ojas.academy` now and can never change after publishing.
@@ -102,13 +135,14 @@ the apps immediately.
 5. **Review access**: give Google and Apple a demo academy login (a separate demo tenant, not real data) in the review
    notes, and explain that one app serves office staff, faculty and students of each subscribing academy.
 6. **Apple guideline 4.2** (apps that are "just a website"): the review notes should mention the native parts: printing,
-   the share sheet for files, camera QR clock-in, location clock-in, offline handling. If Apple still asks for more,
-   push notifications (fee reminders, test results) are the natural next native feature.
+   the share sheet for files, camera QR clock-in, location clock-in, push notifications, offline handling.
 7. Android target: API 36 (Android 16), as Google Play requires for new apps from August 2026.
 
 ## Not in the apps yet
 
-- **Push notifications** (fee due, test results, lecture changes): need Firebase / APNs keys and a server job.
+- **Pop-up notifications need the setup above** (Firebase for Android, an APNs key for iPhone); without it they appear
+  only under the bell. Delivery to a real phone was not tested here (it needs those accounts); the server's Firebase and
+  Apple senders are tested against stand-ins of both services.
 - **Working offline**: the apps need the internet, like the website.
 - **iOS was not built or run here** (no Mac): the Xcode project, plugin and permissions are in place but need a first
   build on a Mac. Android was built and tested on an Android 16 emulator: every login (on a private test copy, not your running

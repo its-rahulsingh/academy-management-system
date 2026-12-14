@@ -1,3 +1,4 @@
+import { currentPushToken } from './native-app';
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -76,6 +77,8 @@ export class AuthService {
   async logout(): Promise<string> {
     const back = this.loginUrl();
     try {
+      const token = currentPushToken();
+      if (token) await firstValueFrom(this.http.post('/api/push/devices/remove', { token })).catch(() => undefined);
       await firstValueFrom(this.http.post('/api/auth/logout', {}));
     } finally {
       this.session.set(ANONYMOUS);

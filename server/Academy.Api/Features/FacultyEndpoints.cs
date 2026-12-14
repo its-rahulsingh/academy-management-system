@@ -1,4 +1,5 @@
-﻿using Academy.Api.Data;
+﻿using Academy.Api.Infrastructure.Push;
+using Academy.Api.Data;
 using Academy.Api.Domain;
 using Academy.Api.Infrastructure.Auth;
 using Academy.Api.Infrastructure.Tenancy;
@@ -198,7 +199,7 @@ public static class FacultyEndpoints
             .ToPagedAsync(query, ct));
     }
 
-    private static async Task<IResult> RecordPayout(PayoutRequest request, AcademyDbContext db, CancellationToken ct)
+    private static async Task<IResult> RecordPayout(PayoutRequest request, AcademyDbContext db, Notifier notifier, CancellationToken ct)
     {
         if (!Validate.Amount(request.Amount)) return ApiResults.Bad("Enter a positive amount with at most two decimals.");
         if (!PaymentMethods.IsValid(request.Method)) return ApiResults.Bad("Select a valid payment method.");
@@ -220,6 +221,8 @@ public static class FacultyEndpoints
                 Notes = Validate.Text(request.Notes, 1200)
             };
             db.FacultyPayouts.Add(payout);
+            notifier.Send(await notifier.FacultyAsync([request.FacultyId], ct), "Payment", $"You were paid {Infrastructure.Billing.Money.Format(payout.Amount, "INR")}",
+                $"Paid by {payout.Method} on {payout.PaidOn.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture)}.", "/teacher/payments");
             await db.SaveChangesAsync(ct);
             return Results.Created($"/api/payouts/{payout.Id}", new { payout.Id });
         }, ct);

@@ -4,6 +4,7 @@ import { Api, Notify, errorMessage } from '../../core/api';
 import { PortalYear, PortalYearService } from '../../core/portal-year';
 import { AuthService } from '../../core/auth.service';
 import { UI } from '../../shared/ui';
+import { NotificationBellComponent } from '../../shared/notification-bell';
 import { SearchPage, UniversalSearchComponent } from '../../shared/universal-search';
 
 /** Tells the portal pages to fetch their data again (the refresh button in the top bar). */
@@ -29,7 +30,7 @@ const PORTAL_NAV = {
 @Component({
   selector: 'app-portal-shell',
   host: { '(document:keydown.escape)': 'navOpen.set(false)' },
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, UI, UniversalSearchComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, UI, UniversalSearchComponent, NotificationBellComponent],
   template: `
     <div class="teacher">
       <header class="teacher-top no-print" [class.nav-open]="navOpen()">
@@ -42,6 +43,7 @@ const PORTAL_NAV = {
             }
           </div>
         </div>
+        <app-notification-bell class="portal-bell" />
         <button type="button" class="menu-toggle" data-menu-close aria-controls="portal-nav" [attr.aria-expanded]="navOpen()"
           [attr.aria-label]="navOpen() ? 'Close menu' : 'Open menu'" (click)="navOpen.set(!navOpen())">{{ navOpen() ? '✕' : '☰' }}</button>
         <nav id="portal-nav" class="teacher-nav" aria-label="Portal">

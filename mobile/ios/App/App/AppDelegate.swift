@@ -46,6 +46,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return ApplicationDelegateProxy.shared.application(application, continue: userActivity, restorationHandler: restorationHandler)
     }
 
+    // Push notifications: pass Apple's answer to the Capacitor push plugin.
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        NotificationCenter.default.post(name: .capacitorDidRegisterForRemoteNotifications, object: deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        NotificationCenter.default.post(name: .capacitorDidFailToRegisterForRemoteNotifications, object: error)
+    }
+
 }
 
 /// Registers the app's own plugins with the Capacitor bridge (Main.storyboard uses this view controller).
@@ -61,8 +70,14 @@ public class AppPrintPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "AppPrintPlugin"
     public let jsName = "AppPrint"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "print", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "print", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pushReady", returnType: CAPPluginReturnPromise)
     ]
+
+    /// iPhones need no extra file: push works once the Push Notifications capability is on (see mobile/README.md).
+    @objc func pushReady(_ call: CAPPluginCall) {
+        call.resolve(["ready": true])
+    }
 
     @objc func print(_ call: CAPPluginCall) {
         DispatchQueue.main.async {

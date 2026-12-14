@@ -36,6 +36,10 @@ public static class Startup
         services.AddScoped<TenantAccessService>();
         services.AddScoped<AcademicYearScope>();
         services.AddScoped<EmailQueue>();
+        services.AddScoped<Push.Notifier>();
+        services.Configure<Push.PushOptions>(configuration.GetSection(Push.PushOptions.Section));
+        services.AddHttpClient<Push.IPushSender, Push.FcmPushSender>(client => client.Timeout = TimeSpan.FromSeconds(15));
+        services.AddHttpClient<Push.IPushSender, Push.ApnsPushSender>(client => client.Timeout = TimeSpan.FromSeconds(15));
         services.AddScoped<BillingService>();
         services.AddSingleton<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
         services.AddSingleton<SessionService>();
@@ -66,6 +70,7 @@ public static class Startup
         if (configuration.GetValue("BackgroundJobs:Enabled", true))
         {
             services.AddHostedService<EmailDispatchService>();
+            services.AddHostedService<Push.PushDispatchService>();
             services.AddHostedService<BillingCycleService>();
             services.AddHostedService<ClassWatchService>();
             services.AddHostedService<Usage.UsageFlushService>();
@@ -214,6 +219,7 @@ public static class Startup
         academy.MapClassPlanningEndpoints();
         academy.MapLectureReportEndpoints();
         academy.MapSearchEndpoints();
+        academy.MapNotificationEndpoints();
 
         // Single-page app: any other GET returns index.html so the browser router can handle the path.
         app.MapFallback(async context =>

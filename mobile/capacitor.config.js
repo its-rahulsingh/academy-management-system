@@ -34,4 +34,8 @@ module.exports = {
     // Keeps the pages clear of the notch and the home bar.
     contentInset: 'always',
   },
+  plugins: {
+    // A notification that arrives while the app is open still shows (iPhone); Android shows it inside the page.
+    PushNotifications: { presentationOptions: ['badge', 'sound', 'alert'] },
+  },
 };

@@ -48,6 +48,7 @@ export const routes: Routes = [
       { path: 'lectures/syllabus', canActivate: [requires(Permission.LecturesManage)], loadComponent: () => import('./features/lectures/syllabus').then(m => m.SyllabusComponent) },
       { path: 'lectures/leave', canActivate: [requires(Permission.LecturesManage)], loadComponent: () => import('./features/lectures/leave').then(m => m.LeaveComponent) },
       { path: 'daily-report', canActivate: [requires(Permission.ReportsActivity)], loadComponent: () => import('./features/academy/daily-report').then(m => m.DailyReportComponent) },
+      { path: 'notices', canActivate: [requires(Permission.RemindersSend)], loadComponent: () => import('./features/academy/notices').then(m => m.NoticesComponent) },
       { path: 'users', canActivate: [requires(Permission.UsersManage)], loadComponent: () => import('./features/academy/users').then(m => m.UsersComponent) },
       { path: 'audit', canActivate: [requires(Permission.AuditRead)], loadComponent: () => import('./features/academy/audit').then(m => m.AuditComponent) },
       { path: 'academic-years', canActivate: [requires()], loadComponent: () => import('./features/academy/academic-years').then(m => m.AcademicYearsComponent) },

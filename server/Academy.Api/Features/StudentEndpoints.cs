@@ -1,4 +1,5 @@
-﻿using Academy.Api.Data;
+﻿using Academy.Api.Infrastructure.Push;
+using Academy.Api.Data;
 using Academy.Api.Domain;
 using Academy.Api.Infrastructure.Auth;
 using Academy.Api.Infrastructure.Billing;
@@ -318,33 +319,51 @@ public static class StudentEndpoints
         }, ct);
     }
 
-    private static async Task<IResult> SendReminder(Guid id, AcademyDbContext db, EmailQueue email, TenantAccessService access, ICurrentUser currentUser, CancellationToken ct)
+    private static async Task<IResult> SendReminder(Guid id, AcademyDbContext db, EmailQueue email, Notifier notifier, TenantAccessService access, ICurrentUser currentUser, CancellationToken ct)
     {
         var student = await db.StudentBalances().FirstOrDefaultAsync(r => r.Id == id, ct);
         if (student is null) return Results.NotFound();
-        if (string.IsNullOrWhiteSpace(student.Email)) return ApiResults.Bad("This student has no email address on record.");
+        var app = await notifier.StudentAndParentsAsync(id, ct);
+        if (string.IsNullOrWhiteSpace(student.Email) && app.Count == 0) return ApiResults.Bad("This student has no email address or app login on record.");
         if (student.Pending <= 0) return ApiResults.Bad("This student has nothing outstanding.");
 
         var academy = (await access.GetAsync(currentUser.TenantId!.Value, ct))!.TenantName;
-        Queue(email, currentUser.TenantId.Value, academy, student);
+        if (!string.IsNullOrWhiteSpace(student.Email)) Queue(email, currentUser.TenantId.Value, academy, student);
+        NotifyDue(notifier, app, academy, student);
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { queued = 1 });
     }
 
-    private static async Task<IResult> SendAllReminders(AcademyDbContext db, EmailQueue email, TenantAccessService access, AcademicYearScope years, ICurrentUser currentUser, CancellationToken ct)
+    private static async Task<IResult> SendAllReminders(AcademyDbContext db, EmailQueue email, Notifier notifier, TenantAccessService access, AcademicYearScope years, ICurrentUser currentUser, CancellationToken ct)
     {
         var year = await years.GetAsync(ct);
         var due = await db.StudentBalances()
-            .Where(r => r.Active && r.Email != "" && (year == null || r.AcademicYearId == year.Id))
+            .Where(r => r.Active && (year == null || r.AcademicYearId == year.Id))
             .WithStatus("Due")
             .OrderBy(r => r.FullName)
             .Take(MaxBulkReminders)
             .ToListAsync(ct);
 
         var academy = (await access.GetAsync(currentUser.TenantId!.Value, ct))!.TenantName;
-        foreach (var student in due) Queue(email, currentUser.TenantId.Value, academy, student);
+        // Each by email if they have an address, and in the app if they (or, at a school, their parents) have a login.
+        var app = (await notifier.StudentsAndParentsAsync(due.Select(s => s.Id).ToList(), ct)).ToLookup(r => r.StudentId);
+        var reminded = 0;
+        foreach (var student in due)
+        {
+            var hasEmail = !string.IsNullOrWhiteSpace(student.Email);
+            if (hasEmail) Queue(email, currentUser.TenantId.Value, academy, student);
+            NotifyDue(notifier, app[student.Id], academy, student);
+            if (hasEmail || app[student.Id].Any()) reminded++;
+        }
         await db.SaveChangesAsync(ct);
-        return Results.Ok(new { queued = due.Count });
+        return Results.Ok(new { queued = reminded });
+    }
+
+    private static void NotifyDue(Notifier notifier, IEnumerable<Recipient> to, string academy, StudentBalance student)
+    {
+        var amount = Money.Format(student.Pending, "INR");
+        notifier.Send(to, "Fees", $"Fee due: {amount}",
+            $"{student.FullName} has {amount} of fees due at {academy}. Please pay at the earliest.", "/student");
     }
 
     private static void Queue(EmailQueue email, Guid tenantId, string academy, StudentBalance student)

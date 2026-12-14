@@ -5,6 +5,7 @@ import { Notify, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { Permission } from '../../core/models';
 import { UI, initials } from '../../shared/ui';
+import { NotificationBellComponent } from '../../shared/notification-bell';
 import { SearchPage, UniversalSearchComponent } from '../../shared/universal-search';
 
 interface NavItem {
@@ -67,6 +68,7 @@ const ACADEMY_NAV: NavEntry[] = [
   },
   {
     label: 'Administration', icon: '⚙', children: [
+      { label: 'Notices', link: '/app/notices', permission: Permission.RemindersSend },
       { label: 'Users', link: '/app/users', permission: Permission.UsersManage },
       { label: 'Academic years', link: '/app/academic-years', permission: Permission.YearsManage },
       { label: 'Academy profile', link: '/app/profile', permission: Permission.BrandingManage },
@@ -120,7 +122,7 @@ const PLATFORM_NAV: NavEntry[] = [
 @Component({
   selector: 'app-shell',
   host: { '(document:keydown.escape)': 'navOpen.set(false)' },
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, UI, UniversalSearchComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, UI, UniversalSearchComponent, NotificationBellComponent],
   template: `
     <div class="shell" [class.menu-open]="navOpen()">
       <aside id="main-menu" class="sidebar no-print">
@@ -135,6 +137,7 @@ const PLATFORM_NAV: NavEntry[] = [
               <small>{{ auth.tenant()?.tagline }}</small>
             }
           </div>
+          @if (auth.tenant()) { <app-notification-bell class="side-bell" /> }
         </div>
         <div class="side-search">
           <app-universal-search [pages]="searchPages()" [endpoint]="searchEndpoint()" [placeholder]="searchPlaceholder()" />
@@ -181,6 +184,7 @@ const PLATFORM_NAV: NavEntry[] = [
           <button type="button" class="menu-toggle" aria-controls="main-menu" [attr.aria-expanded]="navOpen()" aria-label="Open menu" (click)="navOpen.set(true)">☰</button>
           <app-brand-mark [name]="auth.tenant()?.name ?? 'Ojas'" [logoUrl]="auth.tenant() ? (auth.tenant()?.logoUrl ?? null) : 'ojas-logo.svg'" /><strong>{{ auth.tenant()?.name ?? 'Ojas' }}</strong>
           <app-universal-search variant="round" [pages]="searchPages()" [endpoint]="searchEndpoint()" [placeholder]="searchPlaceholder()" />
+          @if (auth.tenant()) { <app-notification-bell /> }
         </header>
         <div class="page">
           @if (years.selected(); as year) {

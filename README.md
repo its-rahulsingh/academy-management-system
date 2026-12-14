@@ -417,6 +417,9 @@ See `.env.example`. Required: `ConnectionStrings__AcademyDb`, `OWNER_EMAIL`, `OW
 
 Optional, each works without the other:
 
+- **Phone notifications (`Push__*`)** – notifications always show under the bell in the website and apps; with these
+  set they also pop up on phones: `Push__FirebaseServiceAccount` for Android, `Push__ApnsKey`, `Push__ApnsKeyId`,
+  `Push__ApnsTeamId` and `Push__ApnsBundleId` for iPhone. Step by step in [mobile/README.md](mobile/README.md#notifications).
 - **Email (`Email__*`)** – password-reset links, welcome emails, fee reminders, invoices, clock-out reminders.
   Recommended: set `Email__ResendApiKey` (or `Email__BrevoApiKey`) and `Email__FromAddress` (an address on the domain
   you verified with that service); mail then goes through its API over HTTPS, which works on hosts that block mail ports. Each academy's mail shows the academy's

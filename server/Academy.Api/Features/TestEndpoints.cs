@@ -1,3 +1,4 @@
+using Academy.Api.Infrastructure.Push;
 using Academy.Api.Data;
 using Academy.Api.Domain;
 using Academy.Api.Infrastructure.Auth;
@@ -182,7 +183,7 @@ public static class TestEndpoints
         return Results.Created($"/api/tests/{test.Id}", new { test.Id });
     }
 
-    private static async Task<IResult> SaveResult(Guid id, Guid studentId, ResultRequest request, AcademyDbContext db, CancellationToken ct)
+    private static async Task<IResult> SaveResult(Guid id, Guid studentId, ResultRequest request, AcademyDbContext db, Notifier notifier, CancellationToken ct)
     {
         var test = await db.Tests.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id, ct);
         var student = await db.Students.AsNoTracking().FirstOrDefaultAsync(s => s.Id == studentId, ct);
@@ -195,6 +196,9 @@ public static class TestEndpoints
         {
             result = new TestResult { TestId = id, StudentId = studentId };
             db.TestResults.Add(result);
+            // Once, when the marks first go in; later corrections do not send another.
+            notifier.Send(await notifier.StudentAndParentsAsync(studentId, ct), "Marks", $"Marks out: {test.Title}",
+                $"{student.FullName} scored {request.Marks:0.##} out of {test.MaxMarks:0.##}.", "/student/report-card");
         }
         result.Marks = request.Marks;
         result.Remarks = Validate.Text(request.Remarks, 600);

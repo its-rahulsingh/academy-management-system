@@ -1,5 +1,8 @@
 package in.ojas.academy;
 
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -17,6 +20,13 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(AppPrintPlugin.class);
         super.onCreate(savedInstanceState);
+
+        // Notifications arrive in one channel the user can recognise (and silence) in the phone's settings.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel updates = new NotificationChannel("updates", "Academy updates", NotificationManager.IMPORTANCE_HIGH);
+            updates.setDescription("Fees, marks, attendance, homework and notices");
+            getSystemService(NotificationManager.class).createNotificationChannel(updates);
+        }
 
         // The strips behind the status and navigation bars take the brand colour, with light icons on it.
         getWindow().getDecorView().setBackgroundColor(ContextCompat.getColor(this, R.color.app_bars));

@@ -5,6 +5,7 @@ import android.print.PrintAttributes;
 import android.print.PrintManager;
 import android.webkit.WebView;
 
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -25,5 +26,18 @@ public class AppPrintPlugin extends Plugin {
             printManager.print(name, webView.createPrintDocumentAdapter(name), new PrintAttributes.Builder().build());
             call.resolve();
         });
+    }
+
+    /**
+     * Whether this build can receive push notifications: only when it was built with the Firebase file
+     * (android/app/google-services.json, see mobile/README.md). Without it, registering would crash the app.
+     */
+    @PluginMethod
+    public void pushReady(PluginCall call) {
+        Context context = getContext();
+        int firebase = context.getResources().getIdentifier("google_app_id", "string", context.getPackageName());
+        JSObject result = new JSObject();
+        result.put("ready", firebase != 0);
+        call.resolve(result);
     }
 }

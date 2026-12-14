@@ -77,6 +77,11 @@ public sealed partial class AcademyDbContext(DbContextOptions<AcademyDbContext> 
     public DbSet<EmailMessage> EmailMessages => Set<EmailMessage>();
     public DbSet<Batch> Batches => Set<Batch>();
 
+    // Notifications: the bell, phones to push to, and notices the office sent
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<PushDevice> PushDevices => Set<PushDevice>();
+    public DbSet<Notice> Notices => Set<Notice>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -163,7 +168,7 @@ public sealed partial class AcademyDbContext(DbContextOptions<AcademyDbContext> 
     }
 
     private static readonly HashSet<Type> NotAudited =
-        [typeof(AuditLog), typeof(EmailMessage), typeof(PasswordResetToken), typeof(TenantCounter), typeof(Batch), typeof(TenantLogo), typeof(AuditFlagReview), typeof(AiCreditEntry), typeof(AiCreditAccount), typeof(TeachingSessionInk), typeof(LectureAttendance), typeof(LectureCourse), typeof(LectureChapter),
+        [typeof(AuditLog), typeof(EmailMessage), typeof(Notification), typeof(PushDevice), typeof(PasswordResetToken), typeof(TenantCounter), typeof(Batch), typeof(TenantLogo), typeof(AuditFlagReview), typeof(AiCreditEntry), typeof(AiCreditAccount), typeof(TeachingSessionInk), typeof(LectureAttendance), typeof(LectureCourse), typeof(LectureChapter),
         typeof(Infrastructure.Usage.UsageHour), typeof(Infrastructure.Usage.UsageUserHour), typeof(Infrastructure.Usage.UsagePeakHour), typeof(Infrastructure.Usage.DatabaseSizeDay)];
 
     /// <summary>Bookkeeping columns whose changes are noise in an audit trail.</summary>

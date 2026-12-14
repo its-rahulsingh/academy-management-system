@@ -1,3 +1,4 @@
+using Academy.Api.Infrastructure.Push;
 using System.Globalization;
 using Academy.Api.Data;
 using Academy.Api.Domain;
@@ -478,7 +479,7 @@ public static class LectureEndpoints
     }
 
     /// <summary>Saves the roll: one mark for every student given. Students not on the list keep no mark.</summary>
-    private static async Task<IResult> SaveRoll(Guid id, RollRequest request, AcademyDbContext db, ICurrentUser user, CancellationToken ct)
+    private static async Task<IResult> SaveRoll(Guid id, RollRequest request, AcademyDbContext db, ICurrentUser user, Notifier notifier, CancellationToken ct)
     {
         var (lecture, denied) = await AccessibleAsync(db, user, id, tracked: true, ct);
         if (denied is not null) return denied;
@@ -492,6 +493,18 @@ public static class LectureEndpoints
         allowed.UnionWith(existing.Select(a => a.StudentId));
         if (wanted.Any(m => !allowed.Contains(m.StudentId))) return ApiResults.Bad("Only students of the lecture's courses can be marked.");
 
+        // A student newly marked absent hears about it (not again when the roll is saved twice).
+        var absent = wanted.Where(m => m.Mark == AttendanceMark.Absent && existing.FirstOrDefault(a => a.StudentId == m.StudentId)?.Mark != AttendanceMark.Absent)
+            .Select(m => m.StudentId).ToList();
+        if (absent.Count > 0)
+        {
+            var subject = await db.Subjects.Where(s => s.Id == lecture.SubjectId).Select(s => s.Name).FirstOrDefaultAsync(ct) ?? "class";
+            var names = await db.Students.Where(s => absent.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.FullName, ct);
+            var to = (await notifier.StudentsAndParentsAsync(absent, ct)).ToLookup(r => r.StudentId);
+            foreach (var studentId in absent)
+                notifier.Send(to[studentId], "Attendance", $"{names[studentId]} was absent from {subject}",
+                    $"Marked absent in the {subject} lecture on {lecture.Date.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture)}. If this is wrong, please tell the office.", "/student");
+        }
         foreach (var m in wanted)
         {
             var row = existing.FirstOrDefault(a => a.StudentId == m.StudentId);

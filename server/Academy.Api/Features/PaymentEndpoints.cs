@@ -1,4 +1,5 @@
-﻿using Academy.Api.Data;
+﻿using Academy.Api.Infrastructure.Push;
+using Academy.Api.Data;
 using Academy.Api.Domain;
 using Academy.Api.Infrastructure.Auth;
 using Academy.Api.Infrastructure.Billing;
@@ -30,9 +31,9 @@ public static class PaymentEndpoints
         group.MapGet("", List).RequirePermission(Permissions.PaymentsRead);
         group.MapGet("/summary", Summary).RequirePermission(Permissions.PaymentsRead);
         group.MapGet("/{id:guid}/receipt", Receipt).RequirePermission(Permissions.PaymentsRead);
-        group.MapPost("", (PaymentRequest r, AcademyDbContext db, EmailQueue emails, TenantAccessService access, CancellationToken ct) => Record(r, PaymentKind.Payment, db, emails, access, ct))
+        group.MapPost("", (PaymentRequest r, AcademyDbContext db, EmailQueue emails, Notifier notifier, TenantAccessService access, CancellationToken ct) => Record(r, PaymentKind.Payment, db, emails, notifier, access, ct))
             .RequirePermission(Permissions.PaymentsWrite);
-        group.MapPost("/refunds", (PaymentRequest r, AcademyDbContext db, EmailQueue emails, TenantAccessService access, CancellationToken ct) => Record(r, PaymentKind.Refund, db, emails, access, ct))
+        group.MapPost("/refunds", (PaymentRequest r, AcademyDbContext db, EmailQueue emails, Notifier notifier, TenantAccessService access, CancellationToken ct) => Record(r, PaymentKind.Refund, db, emails, notifier, access, ct))
             .RequirePermission(Permissions.LedgerCorrect);
         group.MapPost("/{id:guid}/void", Void).RequirePermission(Permissions.LedgerCorrect);
     }
@@ -105,7 +106,7 @@ public static class PaymentEndpoints
         return true;
     }
 
-    private static async Task<IResult> Record(PaymentRequest request, PaymentKind kind, AcademyDbContext db, EmailQueue emails, TenantAccessService access, CancellationToken ct)
+    private static async Task<IResult> Record(PaymentRequest request, PaymentKind kind, AcademyDbContext db, EmailQueue emails, Notifier notifier, TenantAccessService access, CancellationToken ct)
     {
         if (!Validate.Amount(request.Amount)) return ApiResults.Bad("Enter a positive amount with at most two decimals.");
         if (!PaymentMethods.IsValid(request.Method)) return ApiResults.Bad("Select a valid payment method.");
@@ -136,6 +137,11 @@ public static class PaymentEndpoints
             var paidToDate = balance.Paid + (kind == PaymentKind.Payment ? request.Amount : -request.Amount);
             var allowed = await PlanLimits.ReceiptEmailAllowedAsync(db, access, db.CurrentTenantId, ct);
             var emailed = QueueReceipt(emails, db.CurrentTenantId, balance, payment, paidToDate, balance.Payable - paidToDate - balance.WrittenOff, allowed);
+            var amount = Money.Format(payment.Amount, "INR");
+            notifier.Send(await notifier.StudentAndParentsAsync(request.StudentId, ct), "Payment",
+                kind == PaymentKind.Payment ? $"Payment received: {amount}" : $"Refund made: {amount}",
+                $"{balance.FullName} · receipt {StudentLedger.ReceiptLabel(payment.ReceiptNumber)}. "
+                + $"Balance due: {Money.Format(Math.Max(0, balance.Payable - paidToDate - balance.WrittenOff), "INR")}.", "/student");
             await db.SaveChangesAsync(ct);
             return Results.Created($"/api/payments/{payment.Id}",
                 new { payment.Id, receipt = StudentLedger.ReceiptLabel(payment.ReceiptNumber), emailed });

@@ -869,3 +869,14 @@ app-universal-search { display: block; }
   .teacher-menu { position: static; width: 100%; box-shadow: none; margin-top: 4px; }
   html.nav-locked { overflow: hidden; }
 }
+
+/* The notification bell (shared/notification-bell.ts) in the office side menu and the portal top bar. */
+.side-bell { margin-left: auto; }
+.teacher-top .portal-bell { order: 3; }
+.teacher-top .menu-toggle { order: 4; }
+@media (max-width: 700px) {
+  .side-brand .side-bell { display: none; }
+}
+@media (max-width: 760px) {
+  .teacher-top .teacher-nav { order: 5; }
+}

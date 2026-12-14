@@ -1,3 +1,4 @@
+using Academy.Api.Infrastructure.Push;
 using System.Globalization;
 using Academy.Api.Data;
 using Academy.Api.Domain;
@@ -392,7 +393,11 @@ public static class ClassPlanningEndpoints
         return Results.Ok(new { leave.Id });
     }
 
-    private static async Task<IResult> Decide(Guid id, DecideRequest request, AcademyDbContext db, ICurrentUser user, CancellationToken ct)
+    private static string LeaveDays(StudentLeave leave) => leave.FromDate == leave.ToDate
+        ? leave.FromDate.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture)
+        : $"{leave.FromDate.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture)} to {leave.ToDate.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture)}";
+
+    private static async Task<IResult> Decide(Guid id, DecideRequest request, AcademyDbContext db, ICurrentUser user, Notifier notifier, CancellationToken ct)
     {
         var leave = await db.StudentLeaves.FirstOrDefaultAsync(l => l.Id == id, ct);
         if (leave is null) return Results.NotFound();
@@ -400,6 +405,9 @@ public static class ClassPlanningEndpoints
         leave.Status = request.Approve ? LeaveStatus.Approved : LeaveStatus.Rejected;
         leave.DecidedByUserId = user.UserId;
         leave.DecidedAtUtc = DateTime.UtcNow;
+        var name = await db.Students.Where(s => s.Id == leave.StudentId).Select(s => s.FullName).FirstAsync(ct);
+        notifier.Send(await notifier.StudentAndParentsAsync(leave.StudentId, ct), "Leave", request.Approve ? "Leave approved" : "Leave not approved",
+            $"{name}'s leave ({LeaveDays(leave)}) was {(request.Approve ? "approved" : "not approved")}.", "/student");
         await db.SaveChangesAsync(ct);
         if (request.Approve) await Excuse(db, leave, true, ct);
         return Results.Ok(new { status = leave.Status.ToString() });
@@ -431,7 +439,7 @@ public static class ClassPlanningEndpoints
         return Results.Ok(rows.Select(l => LeaveJson(l, "", "")));
     }
 
-    private static async Task<IResult> RequestLeave(OwnLeaveRequest request, AcademyDbContext db, ICurrentUser user, CancellationToken ct)
+    private static async Task<IResult> RequestLeave(OwnLeaveRequest request, AcademyDbContext db, ICurrentUser user, Notifier notifier, CancellationToken ct)
     {
         if (await OwnStudentAsync(db, user, ct) is not { } studentId) return ApiResults.Error(StatusCodes.Status403Forbidden, "This login is not linked to a student record.");
         if (CheckDates(request.FromDate, request.ToDate, request.Reason, office: false, out var reason) is { } bad) return bad;
@@ -439,6 +447,9 @@ public static class ClassPlanningEndpoints
             return ApiResults.Bad("You already have 5 leave requests waiting. Ask the office to decide them first.");
         var leave = new StudentLeave { StudentId = studentId, FromDate = request.FromDate!.Value, ToDate = request.ToDate!.Value, Reason = reason, Status = LeaveStatus.Pending };
         db.StudentLeaves.Add(leave);
+        var name = await db.Students.Where(s => s.Id == studentId).Select(s => s.FullName).FirstAsync(ct);
+        notifier.Send(await notifier.OfficeAsync(Permissions.LecturesManage, ct), "Leave", $"Leave request: {name}",
+            $"{LeaveDays(leave)}. {reason}", "/app/lectures/leave");
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { leave.Id, status = leave.Status.ToString() });
     }
