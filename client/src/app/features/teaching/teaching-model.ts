@@ -260,7 +260,7 @@ export function questionNumber(slides: TeachingSlide[], index: number): number {
  */
 export function textParts(text: string): { text: string; sub: boolean }[] {
   const parts: { text: string; sub: boolean }[] = [];
-  const pattern = /(?<=(?:^|[^\p{L}])\p{L}[\u0300-\u036f\u20d0-\u20ff]*|[\p{N})\]])_(?:\{([^{}\n]{1,12})\}|([\p{L}\p{N}]{1,4})(?![\p{L}\p{N}_]))/gu;
+  const pattern = /(?<=(?:^|[^\p{L}])\p{L}[\u0300-\u036f\u20d0-\u20ff]*|[\p{N})\]])_(?:\{([^{}\n]{1,12})\}|([\p{L}0-9]{1,4})(?![\p{L}0-9_]))/gu;
   let last = 0;
   for (const m of text.matchAll(pattern)) {
     if (m.index! > last) parts.push({ text: text.slice(last, m.index), sub: false });
