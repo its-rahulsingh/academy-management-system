@@ -283,6 +283,10 @@ type View = 'list' | 'new' | 'edit' | 'class';
           Use AI to find the questions and write answers{{ aiLeft() ? '' : !status()?.aiEnabled ? ' (not set up yet)' : noAiInPlan() ? ' (not in your plan)' : ' (no AI credits left this month)' }}
         </label>
         @if (form.useAi && aiLeft() && status(); as st) {
+          <label for="ts-instr" class="gap-top">Instructions for the AI <span class="muted">(optional)</span></label>
+          <textarea id="ts-instr" rows="3" maxlength="1500" [(ngModel)]="form.instructions"
+            placeholder="For example: JEE level. Add 10 MCQs at the end. Skip section 1.3. Explain in simple English."></textarea>
+          <p class="helper">The AI follows these for this presentation, on top of the subject's format. They are kept with the slides and used again when you ask the AI to change them.</p>
           <fieldset class="ts-tiers">
             <legend>AI model</legend>
             @for (t of st.tiers; track t.key) {
@@ -356,6 +360,17 @@ type View = 'list' | 'new' | 'edit' | 'class';
         <button type="button" class="primary" [disabled]="busy()" (click)="present()">▶ Present</button>
       </div>
       @if (note()) { <div class="ts-status">{{ note() }}</div> }
+      @if (review(); as rv) {
+        <div class="ts-review" role="status">
+          <span><b>✦ {{ reviewSummary() }}</b> Check the slides marked ✦, then keep the changes or undo them.{{ rv.credits ? ' Used ' + rv.credits + ' AI credits.' : '' }}</span>
+          <span class="ts-review-actions">
+            <button type="button" class="primary" [disabled]="busy()" (click)="keepChange()">Keep changes</button>
+            <button type="button" class="secondary" [disabled]="busy()" (click)="undoChange()">Undo</button>
+          </span>
+        </div>
+      } @else if (lastChange()) {
+        <div class="ts-status on">The AI's changes are saved. <button type="button" class="text-button" [disabled]="busy()" (click)="undoLast()">Undo them</button></div>
+      }
       @if (!d.canEdit) {
         <div class="ts-status">Made by {{ d.owner || 'another teacher' }}. You can present it, write on it while teaching and download it{{ status()?.canCreate ? '. To change it for your class, make a copy.' : '.' }}</div>
       }
@@ -364,7 +379,8 @@ type View = 'list' | 'new' | 'edit' | 'class';
       <div class="ts-editor">
         <aside class="ts-rail" aria-label="Slides">
           @for (s of d.slides; track $index; let i = $index) {
-            <button type="button" class="ts-thumb" [class.active]="i === selected()" (click)="selected.set(i)">
+            <button type="button" class="ts-thumb" [class.active]="i === selected()" [class.marked]="mark(i) !== ''" (click)="selected.set(i)">
+              @if (mark(i)) { <span class="ts-mark">✦ {{ mark(i) }}</span> }
               <span class="ts-num">{{ s.type === 'title' ? '§' : s.type === 'blank' ? '□' : s.type === 'points' ? '•' : questionNumber(d.slides, i) }}</span>
               <span class="ts-thumb-text">{{ s.question || '(empty)' }}</span>
             </button>
@@ -444,6 +460,22 @@ type View = 'list' | 'new' | 'edit' | 'class';
                 <button type="button" class="secondary" [disabled]="selected() === d.slides.length - 1" (click)="move(1)">↓ Move down</button>
                 <button type="button" class="secondary danger-text" [disabled]="d.slides.length === 1" (click)="deleteSlide()">Delete slide</button>
               </div>
+              @if (status()?.aiEnabled) {
+                <div class="ts-ask">
+                  <label for="ts-ask">Ask AI to change this slide</label>
+                  <div class="ts-chips">
+                    @for (c of slideAsks; track c) { <button type="button" class="ts-chip" (click)="slideAsk.set(c)">{{ c }}</button> }
+                  </div>
+                  <textarea id="ts-ask" rows="2" maxlength="1000" [ngModel]="slideAsk()" (ngModelChange)="slideAsk.set($event)"
+                    placeholder="For example: show the working step by step, or the answer should be 12 m"></textarea>
+                  <div class="ts-ask-go">
+                    <button type="button" class="secondary" [disabled]="!!changing() || !!review() || busy() || !slideAsk().trim() || !aiLeft()" (click)="askAi('slide')">
+                      {{ changing() === 'slide' ? 'Changing this slide…' : '✦ Change this slide with AI' }}
+                    </button>
+                    <small class="muted">{{ aiLeft() ? 'About 1 credit. You see the change before it is kept.' : 'No AI credits left this month.' }}</small>
+                  </div>
+                </div>
+              }
             </section>
             } @else if (s.answer.trim()) {
               <section class="surface ts-fields">
@@ -468,7 +500,25 @@ type View = 'list' | 'new' | 'edit' | 'class';
           </aside>
         } @else {
         <aside class="surface ts-design" aria-label="Design">
-          <h3>Presentation</h3>
+          @if (status()?.aiEnabled) {
+            <h3>Change with AI</h3>
+            <div class="ts-chips">
+              @for (c of deckAsks; track c) { <button type="button" class="ts-chip" (click)="deckAsk.set(c)">{{ c }}</button> }
+            </div>
+            <textarea aria-label="What the AI should change in the whole presentation" rows="3" maxlength="1000" [ngModel]="deckAsk()" (ngModelChange)="deckAsk.set($event)"
+              placeholder="For example: add 5 MCQs at the end, make all answers shorter, translate to Hindi"></textarea>
+            <button type="button" class="secondary ts-ask-deck" [disabled]="!!changing() || !!review() || busy() || !deckAsk().trim() || !aiLeft()" (click)="askAi('deck')">
+              {{ changing() === 'deck' ? 'Changing the slides… up to a minute' : '✦ Change the whole presentation' }}
+            </button>
+            <p class="helper">You see every change before it is kept. {{ aiLeft() ? 'Uses AI credits by the size of the presentation.' : 'No AI credits left this month.' }}</p>
+            <label for="ts-d-instr">Instructions for the AI</label>
+            <textarea id="ts-d-instr" rows="3" maxlength="1500" [ngModel]="d.instructions ?? ''" (ngModelChange)="patch({ instructions: $event })"
+              placeholder="For example: JEE level, simple English"></textarea>
+            <p class="helper">Followed in every AI change to this presentation.</p>
+            <h3 class="gap-top">Presentation</h3>
+          } @else {
+            <h3>Presentation</h3>
+          }
           <label for="ts-d-title">Chapter / title</label><input id="ts-d-title" [ngModel]="d.title" (ngModelChange)="patch({ title: $event })" maxlength="200" />
           <label for="ts-d-subject">Subject</label>
           @if (options()?.subjects?.length) {
@@ -1054,7 +1104,11 @@ export class TeachingStudioComponent {
   }
 
   private showDeck(d: TeachingDeck): void {
-    if (this.deck()?.id !== d.id) this.sessions.set([]);
+    if (this.deck()?.id !== d.id) {
+      this.sessions.set([]);
+      this.review.set(null);
+      this.lastChange.set(null);
+    }
     this.loadSessions(d.id);
     this.deck.set(d);
     this.shareTo.set([...(d.courseIds ?? [])]);
@@ -1083,6 +1137,98 @@ export class TeachingStudioComponent {
   private refresh(): void {
     this.loadList();
     if (this.library()) this.loadLibrary();
+  }
+
+  // ---- AI changes ----
+  protected readonly slideAsks = ['Make it simpler', 'Show the working step by step', 'Check and correct the answer', 'Add a similar question after it', 'Draw a diagram for it'];
+  protected readonly deckAsks = ['Add 5 MCQs at the end', 'Make all answers shorter', 'Check every answer and fix mistakes', 'Change the numbers in every numerical'];
+  protected readonly slideAsk = signal('');
+  protected readonly deckAsk = signal('');
+  protected readonly changing = signal<'' | 'slide' | 'deck'>('');
+  /** An AI change on screen, not kept yet: the slides before it, and a mark per slide. */
+  protected readonly review = signal<{ before: TeachingSlide[]; marks: string[]; removed: number; credits: number } | null>(null);
+  /** The slides before the last AI change that was kept, to undo it. */
+  protected readonly lastChange = signal<{ deckId: string; before: TeachingSlide[] } | null>(null);
+
+  protected mark(i: number): string {
+    const rv = this.review();
+    const m = rv && rv.marks.length === this.deck()?.slides.length ? rv.marks[i] : 'same';
+    return m === 'new' ? 'new' : m === 'changed' ? 'changed' : '';
+  }
+
+  protected readonly reviewSummary = computed(() => {
+    const rv = this.review();
+    if (!rv) return '';
+    const changed = rv.marks.filter(m => m === 'changed').length;
+    const added = rv.marks.filter(m => m === 'new').length;
+    const parts = [
+      changed ? `changed ${changed} slide${changed === 1 ? '' : 's'}` : '',
+      added ? `added ${added}` : '',
+      rv.removed ? `removed ${rv.removed}` : '',
+    ].filter(Boolean);
+    return parts.length ? `The AI ${parts.join(', ')}.` : 'The AI made no change.';
+  });
+
+  /** Asks the AI to change the open slide or the whole deck. Unsaved edits are saved first, since the AI works on the saved deck. */
+  protected askAi(scope: 'slide' | 'deck'): void {
+    const d = this.deck();
+    const change = (scope === 'slide' ? this.slideAsk() : this.deckAsk()).trim();
+    if (!d || !change || this.changing()) return;
+    if (this.dirty()) return this.save(() => this.askAi(scope));
+    this.changing.set(scope);
+    this.error.set('');
+    this.lastChange.set(null);
+    const body = { change, slide: scope === 'slide' ? this.selected() : null, tier: this.pickTier() };
+    this.api.post<{ slides: TeachingSlide[]; marks: string[]; removed: number; credits: number }>(`teaching/decks/${d.id}/ai-change`, body).subscribe({
+      next: async r => {
+        let slides = r.slides;
+        let failed = 0;
+        if (hasDrawings(slides)) {
+          const drawn = await drawFigures(slides);
+          slides = drawn.slides;
+          failed = drawn.failed;
+        }
+        this.changing.set('');
+        if (this.deck()?.id !== d.id) return;
+        this.review.set({ before: d.slides, marks: r.marks, removed: r.removed, credits: r.credits });
+        this.setSlides(slides);
+        const first = r.marks.findIndex(m => m !== 'same');
+        if (first >= 0) this.selected.set(first);
+        if (scope === 'slide') this.slideAsk.set(''); else this.deckAsk.set('');
+        if (failed) this.note.set(`${failed} drawing${failed === 1 ? '' : 's'} could not be used.`);
+        this.loadStatus();
+      },
+      error: e => { this.changing.set(''); this.error.set(errorMessage(e)); this.loadStatus(); },
+    });
+  }
+
+  protected keepChange(): void {
+    const rv = this.review();
+    const d = this.deck();
+    if (!rv || !d) return;
+    this.save(() => {
+      this.review.set(null);
+      this.lastChange.set({ deckId: d.id, before: rv.before });
+    });
+  }
+
+  protected undoChange(): void {
+    const rv = this.review();
+    if (!rv) return;
+    this.setSlides(rv.before);
+    this.dirty.set(false);
+    this.review.set(null);
+    this.selected.set(Math.min(this.selected(), rv.before.length - 1));
+  }
+
+  /** Puts back the slides from before the last AI change that was kept, and saves them. */
+  protected undoLast(): void {
+    const last = this.lastChange();
+    const d = this.deck();
+    if (!last || !d || last.deckId !== d.id) return;
+    this.setSlides(last.before);
+    this.selected.set(Math.min(this.selected(), last.before.length - 1));
+    this.save(() => this.lastChange.set(null));
   }
 
   // ---- editing ----
@@ -1167,7 +1313,7 @@ export class TeachingStudioComponent {
     this.error.set('');
     const body = {
       title: d.title, subject: d.subject, className: d.className, pattern: d.pattern, accent: d.accent, theme: d.theme, slides: d.slides,
-      subjectId: d.subjectId, chapterId: d.chapterId,
+      subjectId: d.subjectId, chapterId: d.chapterId, instructions: d.instructions ?? '',
     };
     this.api.put<TeachingDeck>(`teaching/decks/${d.id}`, body).subscribe({
       next: saved => {
@@ -1358,10 +1504,12 @@ interface NewForm {
   draw: boolean;
   /** The template's highlight colour; empty uses the subject's colour. */
   accent: string;
+  /** The teacher's own instructions for the AI. */
+  instructions: string;
 }
 
 function blankForm(): NewForm {
-  return { title: '', subject: '', className: '', notes: '', useAi: true, tier: 'balanced', courseId: '', subjectId: '', chapterId: '', style: 'mixed', theme: 'Dark', accent: '', draw: false };
+  return { title: '', subject: '', className: '', notes: '', useAi: true, tier: 'balanced', courseId: '', subjectId: '', chapterId: '', style: 'mixed', theme: 'Dark', accent: '', draw: false, instructions: '' };
 }
 
 /**

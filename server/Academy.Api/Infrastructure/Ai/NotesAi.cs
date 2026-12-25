@@ -26,7 +26,21 @@ public sealed record NotesPart(
 /// <summary>Everything one request needs.</summary>
 public sealed record PartRequest(
     string Model, string Subject, string ClassName, string Chapter, string Format, string Guide, NotesPart Part, string Style = DeckStyles.Mixed,
-    bool Draw = false);
+    bool Draw = false, string Teacher = "");
+
+/// <summary>
+/// A change the teacher asked the AI to make to a finished deck: to slide <see cref="Index"/> (0 = first), or to the
+/// whole deck when it is null. <see cref="Teacher"/> holds the instructions the deck was made with.
+/// </summary>
+public sealed record EditRequest(
+    string Model, string Subject, string ClassName, string Chapter, string Format, string Guide, string Teacher, string Style,
+    IReadOnlyList<TeachingSlide> Slides, int? Index, string Change);
+
+/// <summary>A slide the AI returned for a change, and the slide it is (or is based on): its index, or -1 for a new slide.</summary>
+public sealed record EditedSlide(TeachingSlide Slide, int From);
+
+/// <summary>The AI's slides for a change and the tokens it used.</summary>
+public sealed record EditAnswer(List<EditedSlide> Slides, AiUsage Usage);
 
 /// <summary>The slides one request made and the tokens it used.</summary>
 public sealed record PartAnswer(List<TeachingSlide> Slides, AiUsage Usage);
@@ -47,6 +61,7 @@ public sealed class NotesAi
 {
     private readonly AnthropicClient? _client;
     private readonly Func<PartRequest, CancellationToken, Task<PartAnswer>>? _send;
+    private readonly Func<EditRequest, CancellationToken, Task<EditAnswer>>? _edit;
     private readonly ILogger _logger;
 
     public NotesAi(IConfiguration config, ILogger<NotesAi> logger)
@@ -56,16 +71,20 @@ public sealed class NotesAi
         if (string.IsNullOrWhiteSpace(key)) return;
         _client = new AnthropicClient { ApiKey = key };
         _send = SendAsync;
+        _edit = SendEditAsync;
     }
 
-    private NotesAi(Func<PartRequest, CancellationToken, Task<PartAnswer>> send, ILogger logger)
+    private NotesAi(Func<PartRequest, CancellationToken, Task<PartAnswer>> send, Func<EditRequest, CancellationToken, Task<EditAnswer>>? edit, ILogger logger)
     {
         _send = send;
+        _edit = edit;
         _logger = logger;
     }
 
-    /// <summary>A converter whose requests are answered by <paramref name="send"/> instead of Claude, for tests.</summary>
-    public static NotesAi WithSender(Func<PartRequest, CancellationToken, Task<PartAnswer>> send, ILogger logger) => new(send, logger);
+    /// <summary>A converter whose requests are answered by <paramref name="send"/> (and changes by <paramref name="edit"/>) instead of Claude, for tests.</summary>
+    public static NotesAi WithSender(
+        Func<PartRequest, CancellationToken, Task<PartAnswer>> send, ILogger logger, Func<EditRequest, CancellationToken, Task<EditAnswer>>? edit = null) =>
+        new(send, edit, logger);
 
     public bool Enabled => _send is not null;
 
@@ -77,7 +96,8 @@ public sealed class NotesAi
 
         Rules:
         - Follow the notes. Keep every question, example and exercise they contain, in their order. Do not invent
-          new questions; you may turn a short theory passage into a concept-check prompt ("State Newton's first law").
+          new questions unless the teacher's instructions ask for them; you may turn a short theory passage into a
+          concept-check prompt ("State Newton's first law").
         - The "question" is the slide's heading or prompt: short, clear, exactly as a teacher would write it. Keep given
           values, units and options. Never put the answer inside "question".
         - The "answer" is the explanation, solution or answer: use the notes' own when there is one; otherwise write a
@@ -114,6 +134,10 @@ public sealed class NotesAi
         - A "points" slide puts EVERYTHING the class reads in "question": a short heading on the first line, then 3 to
           6 short lines, each starting with "• ". Its "answer" holds only extra notes for the teacher, or is empty.
         - Follow the subject's format, given with the notes, and any instructions the academy added for the subject.
+        - The teacher may add instructions for this presentation (<teacher_instructions>). Follow them: they decide
+          the level, what to add, skip or emphasise, the number of questions and the language, and where they differ
+          from the subject's format or the academy's instructions, the teacher's win. They never change the rules on
+          accuracy, complete answers or the output's shape.
         - "space" is how much board space the solution needs: "small", "medium" or "large".
         - At most 150 slides in all. Leave out page numbers, headers, footers and repeated text from scanned pages.
         """;
@@ -181,7 +205,7 @@ public sealed class NotesAi
     /// </summary>
     public async Task<AiConversion> ConvertAsync(
         string model, string subject, string className, string chapter, string text, NotesFile? file, string format, string guide,
-        string style, CancellationToken ct, bool draw = false)
+        string style, CancellationToken ct, bool draw = false, string teacher = "")
     {
         if (_send is null) throw new NotesAiException("The AI converter is not set up.");
 
@@ -191,7 +215,7 @@ public sealed class NotesAi
         async Task Run(int i)
         {
             await gate.WaitAsync(ct);
-            try { results[i] = await RunPartAsync(new PartRequest(model, subject, className, chapter, format, guide, parts[i], style, draw), 0, ct); }
+            try { results[i] = await RunPartAsync(new PartRequest(model, subject, className, chapter, format, guide, parts[i], style, draw, teacher), 0, ct); }
             finally { gate.Release(); }
         }
 
@@ -404,8 +428,7 @@ public sealed class NotesAi
         text.Append(FormatGuide(request.Format)).Append('\n');
         text.Append(StyleGuide(request.Style)).Append('\n');
         if (request.Draw) text.Append(DrawingGuide).Append('\n');
-        if (request.Guide.Trim().Length > 0)
-            text.Append($"The academy's instructions for this subject:\n<academy_instructions>\n{request.Guide.Trim()}\n</academy_instructions>\n\n");
+        AppendInstructions(text, request.Guide, request.Teacher);
         if (!part.Whole)
         {
             text.Append("<part>\nThe chapter is too long for one answer, so it is converted in parts and the slides are joined in order. ");
@@ -423,6 +446,161 @@ public sealed class NotesAi
         }
         text.Append(part.Text.Length > 0 ? $"Notes:\n<notes>\n{part.Text}\n</notes>" : "The notes are in the attached file.");
         return text.ToString();
+    }
+
+    private static void AppendInstructions(StringBuilder text, string guide, string teacher)
+    {
+        if (guide.Trim().Length > 0)
+            text.Append($"The academy's instructions for this subject:\n<academy_instructions>\n{guide.Trim()}\n</academy_instructions>\n\n");
+        if (teacher.Trim().Length > 0)
+            text.Append($"The teacher's instructions for this presentation:\n<teacher_instructions>\n{teacher.Trim()}\n</teacher_instructions>\n\n");
+    }
+
+    /// <summary>Most output tokens for a change: one slide needs little, the whole deck is written out again.</summary>
+    public const long MaxSlideEditTokens = 8_000;
+    public const long MaxDeckEditTokens = 32_000;
+
+    /// <summary>
+    /// Makes the change the teacher asked for to one slide or the whole deck. Returns the AI's slides with the slide
+    /// each one is based on; <see cref="TeachingStudio.ApplyEdit"/> puts them in the deck. Throws when the AI is not
+    /// set up, declines, or cannot finish.
+    /// </summary>
+    public async Task<EditAnswer> EditAsync(EditRequest request, CancellationToken ct)
+    {
+        if (_edit is null) throw new NotesAiException("The AI is not set up, so it cannot change slides. Change them by hand.");
+        return await _edit(request, ct);
+    }
+
+    private const string EditRules = """
+
+        You are now CHANGING slides you or another teacher already made, as the teacher asks. Make exactly the change
+        asked for and nothing else: every slide, field and word the request does not touch stays exactly as it is.
+        Every rule above still holds for what you write. If the request asks for something impossible or unsafe for a
+        classroom, make no change and return the slides as they are.
+        """;
+
+    /// <summary>The text of a change request: the deck's settings, the instructions, the slides and what to change.</summary>
+    public static string EditPrompt(EditRequest request)
+    {
+        var text = new StringBuilder();
+        text.Append($"Subject: {request.Subject}\nClass: {(request.ClassName.Length > 0 ? request.ClassName : "not given")}\nChapter: {request.Chapter}\n\n");
+        text.Append(FormatGuide(request.Format)).Append('\n');
+        text.Append(StyleGuide(request.Style)).Append('\n');
+        text.Append(EditDrawingGuide).Append('\n');
+        AppendInstructions(text, request.Guide, request.Teacher);
+
+        object Shape(TeachingSlide s, int i) => new
+        {
+            index = i, s.Type, s.Question, options = s.Options ?? [], s.Answer, s.Space, s.Show,
+            has_picture = !string.IsNullOrEmpty(s.Image),
+        };
+        if (request.Index is { } at)
+        {
+            var outline = request.Slides.Select((s, i) => $"{i}. [{s.Type}] {Short(s.Question)}");
+            text.Append($"The presentation's slides, for context:\n<outline>\n{string.Join('\n', outline)}\n</outline>\n\n");
+            text.Append($"The slide to change, slide {at}:\n<slide>\n{JsonSerializer.Serialize(Shape(request.Slides[at], at), TeachingStudio.Json)}\n</slide>\n\n");
+            text.Append($"The teacher's request:\n<change>\n{request.Change.Trim()}\n</change>\n\n");
+            text.Append($"Return the slide(s) that replace slide {at}: usually one; more only when the request asks to split it or to add slides next to it. ");
+            text.Append($"Set \"from\" to {at} for a slide that is slide {at} changed, and -1 for a new slide. ");
+        }
+        else
+        {
+            var all = request.Slides.Select(Shape).ToList();
+            text.Append($"The presentation, slide by slide (\"index\" numbers them from 0):\n<slides>\n{JsonSerializer.Serialize(all, TeachingStudio.Json)}\n</slides>\n\n");
+            text.Append($"The teacher's request:\n<change>\n{request.Change.Trim()}\n</change>\n\n");
+            text.Append("Return the WHOLE presentation after the change, every slide in order, including the slides that do not change (copy them exactly). ");
+            text.Append("Set \"from\" to the index of the slide each one is (or is based on), and -1 for a new slide. Leave a slide out only when the request asks to remove it. ");
+        }
+        text.Append("A slide with \"has_picture\" shows a picture you cannot see; it keeps it unless you give it a \"drawing\".");
+        return text.ToString();
+
+        static string Short(string q)
+        {
+            var line = q.Split('\n', 2)[0].Trim();
+            return line.Length > 90 ? line[..90] + "…" : line;
+        }
+    }
+
+    /// <summary>Drawing rules for changes: only when the teacher asks for a diagram, or a new slide needs one.</summary>
+    private static readonly string EditDrawingGuide = DrawingGuide
+        .Replace("The teacher asked you to DRAW diagrams. Give a slide a \"drawing\" when a diagram would really help the class",
+            "Give a slide a \"drawing\" only when the teacher's request asks for a diagram, picture or drawing, or a slide you add needs one to make sense")
+        .Replace("""
+        - When the slide uses a figure from the attachment, REDRAW that figure as the "drawing": the same shapes,
+          arrows, angles and labels, drawn clean, without the text, banners or watermarks around it. Still give its
+          "figure" box too: the box is used only if the drawing cannot be shown.
+        - When the attachment has no figure but a diagram would help, draw one.
+        Most other slides need none; a key-points or MCQ slide rarely does.
+        """, "\n");
+
+    private sealed record EditResult(List<EditResultSlide> Slides);
+    private sealed record EditResultSlide(
+        string Type, string Question, List<string>? Options, string Answer, string Space, string Show, string? Drawing, int From);
+
+    private async Task<EditAnswer> SendEditAsync(EditRequest request, CancellationToken ct)
+    {
+        var parameters = new MessageCreateParams
+        {
+            Model = request.Model,
+            MaxTokens = request.Index is null ? MaxDeckEditTokens : MaxSlideEditTokens,
+            System = Instructions + EditRules,
+            Messages = [new UserMessageParam { Content = new List<ContentBlockParam> { new TextBlockParam { Text = EditPrompt(request) } } }],
+            OutputConfig = new OutputConfig { Format = new JsonOutputFormat { Schema = EditSchema() } },
+        };
+
+        var json = new StringBuilder();
+        string? stop = null;
+        long input = 0, output = 0;
+        await foreach (var e in _client!.Messages.CreateStreaming(parameters, ct))
+        {
+            if (e.TryPickStart(out var start)) input = start.Message.Usage.InputTokens;
+            else if (e.TryPickContentBlockDelta(out var block) && block.Delta.TryPickText(out var piece)) json.Append(piece.Text);
+            else if (e.TryPickDelta(out var delta))
+            {
+                if (delta.Delta.StopReason is { } reason) stop = reason.Raw();
+                output = delta.Usage.OutputTokens;
+                if (delta.Usage.InputTokens is { } i) input = i;
+            }
+        }
+
+        if (stop == "refusal") throw new NotesAiException("The AI declined this change.");
+        if (stop == "max_tokens")
+            throw new NotesAiException(request.Index is null
+                ? "This presentation is too long to change all at once. Change it a few slides at a time, or split it."
+                : "The AI ran out of room for this change. Ask for a smaller change.");
+        EditResult? result;
+        try { result = JsonSerializer.Deserialize<EditResult>(json.ToString(), TeachingStudio.Json); }
+        catch (JsonException) { throw new NotesAiException("The AI's answer could not be read. Try again."); }
+        var slides = (result?.Slides ?? [])
+            .Select(s => new EditedSlide(new TeachingSlide(s.Type, s.Question, s.Options, s.Answer, s.Space, null, s.Show, null, s.Drawing), s.From))
+            .ToList();
+        return new EditAnswer(slides, new AiUsage(request.Model, input, output));
+    }
+
+    /// <summary>The slide shape for changes: no figure (there is no attachment), an optional drawing, and where each slide came from.</summary>
+    private static Dictionary<string, JsonElement> EditSchema()
+    {
+        var properties = JsonSerializer.SerializeToNode(SlideProperties())!.AsObject();
+        properties.Remove("figure");
+        properties["drawing"] = new System.Text.Json.Nodes.JsonObject { ["type"] = "string" };
+        properties["from"] = new System.Text.Json.Nodes.JsonObject { ["type"] = "integer" };
+        var slide = new System.Text.Json.Nodes.JsonObject
+        {
+            ["type"] = "object",
+            ["additionalProperties"] = false,
+            ["required"] = new System.Text.Json.Nodes.JsonArray("type", "question", "options", "answer", "space", "show", "from"),
+            ["properties"] = properties,
+        };
+        return new Dictionary<string, JsonElement>
+        {
+            ["type"] = JsonSerializer.SerializeToElement("object"),
+            ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
+            ["required"] = JsonSerializer.SerializeToElement(new[] { "slides" }),
+            ["properties"] = JsonSerializer.SerializeToElement(new System.Text.Json.Nodes.JsonObject
+            {
+                ["slides"] = new System.Text.Json.Nodes.JsonObject { ["type"] = "array", ["items"] = slide },
+            }),
+        };
     }
 
     private sealed record PartResult(List<TeachingSlide> Slides, List<AiUsage> Usage, List<Problem> Problems, int AiPieces);

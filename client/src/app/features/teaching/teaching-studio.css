@@ -149,3 +149,19 @@
 .ts-template i { flex: none; width: 14px; height: 14px; border-radius: 50%; }
 .ts-template.on { border-color: var(--primary, #5a48d8); box-shadow: 0 0 0 2px #fff inset; }
 .ts-draw { margin-top: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* AI changes */
+.ts-ask { margin-top: 18px; padding-top: 14px; border-top: 1px dashed #dfe3ee; }
+.ts-ask textarea { margin-top: 6px; }
+.ts-ask-go { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.ts-ask-deck { width: 100%; margin-top: 8px; }
+.ts-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.ts-chip { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #dcdff0; background: #f7f7fd; color: #3d3796; cursor: pointer; }
+.ts-chip:hover { background: #ecebff; border-color: #c9c5ff; }
+.ts-review { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 16px; border-radius: 10px; background: #fff8e6; border: 1px solid #f3d27a; color: #5c4510; font-size: 13px; }
+.ts-review-actions { display: flex; gap: 8px; }
+.ts-thumb { position: relative; }
+.ts-thumb.marked { border-color: #f3c86b; background: #fffbef; }
+.ts-thumb.marked.active { border-color: #5147df; }
+.ts-thumb.marked { padding-top: 18px; }
+.ts-mark { position: absolute; top: 3px; right: 6px; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: #f3c86b; color: #3b2c05; }

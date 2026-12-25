@@ -74,11 +74,15 @@ public static class TeachingStudio
     public sealed record ConvertRequest(
         string? Title, string? Subject, string? ClassName, string? Notes, string? FileName, string? FileDataUrl, bool UseAi = true,
         string? Tier = null, Guid? CourseId = null, Guid? SubjectId = null, Guid? ChapterId = null, string? Style = null,
-        string? Theme = null, string? Accent = null, bool Draw = false);
+        string? Theme = null, string? Accent = null, bool Draw = false, string? Instructions = null);
 
     public sealed record SaveRequest(
         string? Title, string? Subject, string? ClassName, string? Pattern, string? Accent, string? Theme, List<TeachingSlide>? Slides,
-        Guid? SubjectId = null, Guid? ChapterId = null);
+        Guid? SubjectId = null, Guid? ChapterId = null, string? Instructions = null);
+
+    /// <summary>A change for the AI to make: to slide <see cref="Slide"/> (0 = first), or to the whole deck when it is null.</summary>
+    public sealed record AiChangeRequest(string? Change, int? Slide, string? Tier);
+    public const int MaxChangeLength = 1000;
 
     /// <summary>Who sees the deck: <c>Draft</c>, <c>Teachers</c> or <c>Students</c>, and the courses it belongs to.</summary>
     public sealed record PublishRequest(List<Guid>? CourseIds, bool ShareAnswers, string? Visibility = null);
@@ -121,6 +125,7 @@ public static class TeachingStudio
         group.MapGet("/decks/{id:guid}", Get);
         group.MapPost("/decks", Convert).WithMetadata(new RequestSizeLimitAttribute(30_000_000));
         group.MapPut("/decks/{id:guid}", Save);
+        group.MapPost("/decks/{id:guid}/ai-change", AiChange);
         group.MapPost("/decks/{id:guid}/duplicate", Duplicate);
         group.MapDelete("/decks/{id:guid}", Delete);
         group.MapGet("/courses", Courses);
@@ -351,7 +356,7 @@ public static class TeachingStudio
         return new
         {
             d.Id, d.Title, d.Subject, d.SubjectId, d.ChapterId, chapter = chapter ?? "", format, d.ClassName, d.Pattern, d.Accent, d.Theme,
-            d.ConvertedBy, d.Notes, d.UpdatedAtUtc, d.CreatedAtUtc, d.PublishedAtUtc, d.ShareAnswers, courseIds,
+            d.ConvertedBy, d.Notes, d.Instructions, d.UpdatedAtUtc, d.CreatedAtUtc, d.PublishedAtUtc, d.ShareAnswers, courseIds,
             visibility = d.Visibility.ToString(), owner, mine = d.CreatedByUserId == user.UserId,
             canEdit = canCreate && CanEdit(d, user),
             slides = Slides(d.SlidesJson)
@@ -399,6 +404,9 @@ public static class TeachingStudio
         var guide = linkedSubject?.SlideGuide ?? "";
         if (request.Style is { } chosen && !DeckStyles.All.Contains(chosen)) return ApiResults.Bad("Choose how the slides should teach.");
         var style = request.Style ?? linkedSubject?.DeckStyle ?? DeckStyles.Mixed;
+        var instructions = (request.Instructions ?? "").Trim();
+        if (instructions.Length > TeachingDeck.MaxInstructionsLength)
+            return ApiResults.Bad($"Keep the instructions for the AI under {TeachingDeck.MaxInstructionsLength:N0} characters.");
 
         NotesFile? file = null;
         if (!string.IsNullOrWhiteSpace(request.FileDataUrl))
@@ -439,7 +447,7 @@ public static class TeachingStudio
                 UsageTracker.Tag(http, "Teaching studio (AI)");
                 try
                 {
-                    var made = await ai.ConvertAsync(catalog.Model(tier), request.Subject!.Trim(), request.ClassName?.Trim() ?? "", request.Title!.Trim(), text, file, format, guide, style, ct, request.Draw);
+                    var made = await ai.ConvertAsync(catalog.Model(tier), request.Subject!.Trim(), request.ClassName?.Trim() ?? "", request.Title!.Trim(), text, file, format, guide, style, ct, request.Draw, instructions);
                     charged = await credits.ChargeAsync(hold.HoldId!.Value, tier, made.Usage, catalog, CancellationToken.None);
                     slides = made.Slides;
                     parts = made.Parts;
@@ -485,6 +493,7 @@ public static class TeachingStudio
             Accent = request.Accent is { } chosenAccent && Regex.IsMatch(chosenAccent, "^#[0-9a-fA-F]{6}$") ? chosenAccent.ToLowerInvariant() : accent,
             Theme = request.Theme is { } chosenTheme && Themes.Contains(chosenTheme) ? chosenTheme : "Dark",
             Notes = text,
+            Instructions = instructions,
             SlidesJson = JsonSerializer.Serialize(slides.Take(MaxSlides).ToList(), Json),
             ConvertedBy = by,
             SubjectId = linkedSubject?.Id,
@@ -535,6 +544,8 @@ public static class TeachingStudio
         if (!Validate.Name(request.Title, 200)) return ApiResults.Bad("Enter the chapter name.");
         if (!Validate.Name(request.Subject, 80)) return ApiResults.Bad("Enter the subject.");
         if (request.Accent is { } a && !Regex.IsMatch(a, "^#[0-9a-fA-F]{6}$")) return ApiResults.Bad("Pick an accent colour.");
+        if (request.Instructions is { Length: > TeachingDeck.MaxInstructionsLength })
+            return ApiResults.Bad($"Keep the instructions for the AI under {TeachingDeck.MaxInstructionsLength:N0} characters.");
         var slides = request.Slides ?? [];
         if (slides.Count > MaxSlides) return ApiResults.Bad($"A presentation can have at most {MaxSlides} slides.");
         if (slides.Any(s => s.Image is { Length: > MaxImageChars })) return ApiResults.Bad("A picture is too large. Use a smaller picture.");
@@ -549,11 +560,114 @@ public static class TeachingStudio
         deck.Pattern = string.IsNullOrWhiteSpace(request.Pattern) ? deck.Pattern : request.Pattern.Trim()[..Math.Min(40, request.Pattern.Trim().Length)];
         deck.Accent = request.Accent ?? deck.Accent;
         if (request.Theme is { } theme) deck.Theme = Themes.Contains(theme) ? theme : "Dark";
+        if (request.Instructions is { } instructions) deck.Instructions = instructions.Trim();
         deck.SlidesJson = json;
         deck.UpdatedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         return Results.Ok(await ShapeAsync(db, deck, user, true, ct));
     }
+
+    /// <summary>
+    /// The AI changes one slide or the whole deck as the teacher asks. Nothing is saved: the changed slides come back
+    /// with a mark for each ("new", "changed", "same") for the teacher to keep (by saving) or undo. Credits are held
+    /// before and charged for what the AI used; nothing is charged when it fails.
+    /// </summary>
+    private static async Task<IResult> AiChange(
+        Guid id, AiChangeRequest request, AcademyDbContext db, NotesAi ai, AiCatalog catalog, AiCreditService credits, ICurrentUser user,
+        HttpContext http, ILogger<NotesAi> logger, CancellationToken ct)
+    {
+        if (!Access(http).CanCreate) return ViewOnly();
+        var deck = await Editable(db, user).AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct);
+        if (deck is null) return await Visible(db, user).AnyAsync(d => d.Id == id, ct) ? NotYours() : Results.NotFound();
+        var change = (request.Change ?? "").Trim();
+        if (change.Length == 0) return ApiResults.Bad("Write what the AI should change.");
+        if (change.Length > MaxChangeLength) return ApiResults.Bad($"Keep the request under {MaxChangeLength:N0} characters.");
+        var slides = Slides(deck.SlidesJson);
+        if (request.Slide is { } at && (at < 0 || at >= slides.Count)) return ApiResults.Bad("Pick a slide of this presentation.");
+        if (!ai.Enabled) return ApiResults.Bad("The AI is not set up, so it cannot change slides. Change them by hand.");
+
+        var balance = await credits.BalanceAsync(user.UserId, ct);
+        if (balance.NoAi) return ApiResults.Bad("The academy's plan does not include AI. Change the slides by hand, or upgrade the plan.");
+        var tier = AiCatalog.Find(request.Tier ?? balance.DefaultTier);
+        if (tier is null || !balance.Tiers.Contains(tier.Key)) return ApiResults.Bad("Pick one of the AI models in the academy's plan.");
+
+        var subject = deck.SubjectId is { } sid ? await db.Subjects.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sid, ct) : null;
+        var format = subject?.SlideFormat ?? SlideFormats.Guess(deck.Subject);
+        var edit = new EditRequest(catalog.Model(tier), deck.Subject, deck.ClassName, deck.Title, format, subject?.SlideGuide ?? "",
+            deck.Instructions, subject?.DeckStyle ?? DeckStyles.Mixed, slides, request.Slide, change);
+        var (inTokens, outTokens) = AiCatalog.EstimateChangeTokens(NotesAi.EditPrompt(edit).Length, request.Slide is null, Drawing(change));
+        var estimate = catalog.Credits(tier, inTokens, outTokens);
+        var what = request.Slide is { } n ? $"{deck.Title}: change slide {n + 1}" : $"{deck.Title}: change all slides";
+        var hold = await credits.HoldAsync(tier, estimate, what, ct);
+        if (!hold.Ok) return NotEnough(hold, estimate, tier, catalog, inTokens, outTokens, balance);
+
+        UsageTracker.Tag(http, "Teaching studio (AI change)");
+        decimal? charged = null;
+        try
+        {
+            var answer = await ai.EditAsync(edit, ct);
+            var applied = ApplyEdit(slides, request.Slide, answer.Slides);
+            if (applied.Slides.Count == 0) throw new NotesAiException("The AI returned no slides. Try again, or ask differently.");
+            charged = await credits.ChargeAsync(hold.HoldId!.Value, tier, answer.Usage, catalog, CancellationToken.None);
+            return Results.Ok(new
+            {
+                slides = applied.Slides, marks = applied.Marks, removed = applied.Removed,
+                credits = Round(charged.Value),
+            });
+        }
+        catch (NotesAiException ex)
+        {
+            return ApiResults.Bad(ex.Message + " No AI credits were used.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "AI slide change failed");
+            return ApiResults.Error(StatusCodes.Status502BadGateway, "The AI could not be reached. Try again in a minute. No AI credits were used.");
+        }
+        finally
+        {
+            if (charged is null) await credits.RefundAsync(hold.HoldId!.Value, "AI change did not finish", CancellationToken.None);
+        }
+    }
+
+    /// <summary>Whether the teacher's request asks for a diagram, which costs more to write.</summary>
+    private static bool Drawing(string change) =>
+        Regex.IsMatch(change, @"\b(draw|drawing|diagram|figure|picture|sketch|graph)", RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Puts the AI's slides for a change into the deck. For one slide (<paramref name="index"/>) they replace that
+    /// slide; for the whole deck they are the new deck. A slide keeps the picture of the slide it came from unless the
+    /// AI drew a new one; slides from nowhere are new. Returns the deck, a mark per slide and how many slides went.
+    /// </summary>
+    public static (List<TeachingSlide> Slides, List<string> Marks, int Removed) ApplyEdit(
+        IReadOnlyList<TeachingSlide> original, int? index, IReadOnlyList<EditedSlide> edited)
+    {
+        var used = new HashSet<int>();
+        var made = new List<(TeachingSlide Slide, string Mark)>();
+        foreach (var e in edited)
+        {
+            var from = index is { } at ? (e.From == at ? at : -1) : (e.From >= 0 && e.From < original.Count && !used.Contains(e.From) ? e.From : -1);
+            var basis = from >= 0 ? original[from] : null;
+            if (from >= 0) used.Add(from);
+            var drawing = CleanDrawing(e.Slide.Drawing);
+            var slide = Clean(e.Slide with { Image = drawing is null ? basis?.Image : null, Figure = null, Drawing = drawing });
+            if (slide.Question.Length == 0 && slide.Type != "blank") continue;
+            made.Add((slide, basis is null ? "new" : Same(basis, slide) ? "same" : "changed"));
+        }
+        if (index is { } i)
+        {
+            if (made.Count == 0) return ([.. original], [.. original.Select(_ => "same")], 0);
+            var slides = original.Take(i).Concat(made.Select(m => m.Slide)).Concat(original.Skip(i + 1)).Take(MaxSlides).ToList();
+            var marks = original.Take(i).Select(_ => "same").Concat(made.Select(m => m.Mark)).Concat(original.Skip(i + 1).Select(_ => "same")).Take(MaxSlides).ToList();
+            return (slides, marks, 0);
+        }
+        var kept = made.Take(MaxSlides).ToList();
+        return ([.. kept.Select(m => m.Slide)], [.. kept.Select(m => m.Mark)], original.Count - used.Count);
+    }
+
+    private static bool Same(TeachingSlide a, TeachingSlide b) =>
+        a.Type == b.Type && a.Question.Trim() == b.Question.Trim() && a.Answer.Trim() == b.Answer.Trim() && a.Space == b.Space
+        && a.Show == b.Show && (a.Options ?? []).SequenceEqual(b.Options ?? []) && b.Drawing is null;
 
     private static IResult NotYours() =>
         ApiResults.Error(StatusCodes.Status403Forbidden, "Only the teacher who made these slides, or an admin, can change them. Make a copy to change it for your class.");

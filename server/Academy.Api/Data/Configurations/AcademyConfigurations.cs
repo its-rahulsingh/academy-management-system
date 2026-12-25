@@ -278,6 +278,7 @@ internal sealed class TeachingDeckConfiguration : IEntityTypeConfiguration<Teach
         e.Property(x => x.Accent).HasMaxLength(9);
         e.Property(x => x.Theme).HasMaxLength(10);
         e.Property(x => x.ConvertedBy).HasMaxLength(10);
+        e.Property(x => x.Instructions).HasMaxLength(TeachingDeck.MaxInstructionsLength);
         e.Property(x => x.SlidesJson).HasColumnType("jsonb");
         e.Property(x => x.Visibility).IsEnumText();
         e.HasIndex(x => new { x.TenantId, x.SubjectId });

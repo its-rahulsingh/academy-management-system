@@ -2619,6 +2619,12 @@ namespace Academy.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_user_id");
 
+                    b.Property<string>("Instructions")
+                        .IsRequired()
+                        .HasMaxLength(1500)
+                        .HasColumnType("character varying(1500)")
+                        .HasColumnName("instructions");
+
                     b.Property<string>("Notes")
                         .IsRequired()
                         .HasColumnType("text")

@@ -99,6 +99,18 @@ public sealed partial class AiCatalog(IConfiguration config)
     /// parts read it at about a tenth of the price; the input given here counts those reads at that price.
     /// </summary>
     /// <param name="draw">The AI also draws diagrams: about 2,500 more output tokens for each one, one for every few slides.</param>
+    /// <summary>
+    /// Tokens for a change to a deck: the prompt's characters (the slides and the instructions) read, and one slide
+    /// or the whole deck written back, with room for a drawing when the teacher asked for one.
+    /// </summary>
+    public static (long Input, long Output) EstimateChangeTokens(int promptChars, bool wholeDeck, bool drawing)
+    {
+        var input = 3_000 + promptChars / 3;
+        var output = wholeDeck ? Math.Min(NotesAi.MaxDeckEditTokens, 600 + promptChars * 2 / 5) : 900;
+        if (drawing) output += 2_500;
+        return (input, output);
+    }
+
     public static (long Input, long Output) EstimateTokens(int chars, int pdfPages, bool photo, bool draw = false)
     {
         var notes = (long)Math.Ceiling(chars / 3.0);

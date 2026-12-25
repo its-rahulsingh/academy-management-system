@@ -60,6 +60,8 @@ export interface TeachingDeck {
   theme: DeckTheme;
   convertedBy: 'AI' | 'Rules' | '';
   notes: string;
+  /** What the teacher asked the AI for this deck; used again for AI changes. */
+  instructions?: string;
   updatedAtUtc: string;
   /** When it was last published to students; null while private. */
   publishedAtUtc: string | null;

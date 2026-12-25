@@ -528,6 +528,9 @@ public sealed class TeachingDeck : TenantEntity
     public string Theme { get; set; } = "Dark";
     /// <summary>The teacher's notes as text, kept so the deck can be converted again.</summary>
     public string Notes { get; set; } = "";
+    /// <summary>What the teacher asked the AI for this deck ("JEE level, add 10 MCQs"); used again for AI changes.</summary>
+    public string Instructions { get; set; } = "";
+    public const int MaxInstructionsLength = 1500;
     public string SlidesJson { get; set; } = "[]";
     /// <summary>"AI" or "Rules": which converter made the slides.</summary>
     public string ConvertedBy { get; set; } = "";
