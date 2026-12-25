@@ -252,6 +252,25 @@ export function questionNumber(slides: TeachingSlide[], index: number): number {
 }
 
 /** The label in a slide's corner: "Q 03", "KEY POINTS", or a blank board's name. */
+/**
+ * Splits text at subscripts written the way the AI and teachers type them: "F_y", "v_av", "r_{max}". Unicode has no
+ * subscript y, z or f, so these are drawn as real subscripts (HTML <sub>, PowerPoint subscript runs) instead of
+ * showing the underscore. Only a short subscript after a single letter (with or without an accent), a digit or a
+ * bracket counts, so words joined by an underscore are left as they are.
+ */
+export function textParts(text: string): { text: string; sub: boolean }[] {
+  const parts: { text: string; sub: boolean }[] = [];
+  const pattern = /(?<=(?:^|[^\p{L}])\p{L}[\u0300-\u036f\u20d0-\u20ff]*|[\p{N})\]])_(?:\{([^{}\n]{1,12})\}|([\p{L}\p{N}]{1,4})(?![\p{L}\p{N}_]))/gu;
+  let last = 0;
+  for (const m of text.matchAll(pattern)) {
+    if (m.index! > last) parts.push({ text: text.slice(last, m.index), sub: false });
+    parts.push({ text: m[1] ?? m[2], sub: true });
+    last = m.index! + m[0].length;
+  }
+  if (last < text.length || !parts.length) parts.push({ text: text.slice(last), sub: false });
+  return parts;
+}
+
 export function slideLabel(deck: Pick<SlideDeck, 'pattern' | 'slides'>, index: number): string {
   const s = deck.slides[index];
   if (!s || s.type === 'title') return '';

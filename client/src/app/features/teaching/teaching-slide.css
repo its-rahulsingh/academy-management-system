@@ -48,3 +48,4 @@
 .ts-slide-answer p.pt::before { content: ''; position: absolute; left: .4cqi; top: .75em; width: .9cqi; height: .9cqi; border-radius: 50%; background: var(--accent); transform: translateY(-50%); }
 .ts-slide-body > .ts-slide-answer { flex: 1; }
 .ts-slide-body:not(.wide-img) > .ts-slide-img { max-width: 55%; }
+.ts-slide sub { font-size: 0.68em; line-height: 0; vertical-align: -0.28em; }

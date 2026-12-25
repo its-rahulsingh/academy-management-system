@@ -1,6 +1,16 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { AuthService } from '../../core/auth.service';
-import { SlideDeck, academyLine, answerShown, pointsSlide, slideLabel, templateOf, textOnAccent } from './teaching-model';
+import { SlideDeck, academyLine, answerShown, pointsSlide, slideLabel, templateOf, textOnAccent, textParts } from './teaching-model';
+
+/** Slide text with "F_y"-style subscripts drawn as real subscripts. */
+@Component({
+  selector: 'app-slide-text',
+  template: `@for (p of parts(); track $index) {@if (p.sub) {<sub>{{ p.text }}</sub>} @else {{{ p.text }}}}`,
+})
+export class SlideTextComponent {
+  readonly text = input('');
+  protected readonly parts = computed(() => textParts(this.text()));
+}
 
 /**
  * One slide drawn the way it looks in the PowerPoint: a top line with the slide's label, the chapter and the
@@ -10,6 +20,7 @@ import { SlideDeck, academyLine, answerShown, pointsSlide, slideLabel, templateO
  */
 @Component({
   selector: 'app-teaching-slide',
+  imports: [SlideTextComponent],
   styleUrl: './teaching-slide.css',
   template: `
     <div class="ts-slide" [class.light]="template().light" [class.flat]="flat()" [style]="colors()">
@@ -28,34 +39,34 @@ import { SlideDeck, academyLine, answerShown, pointsSlide, slideLabel, templateO
           @if (logoUrl()) { <img class="ts-logo" [src]="logoUrl()" alt="" /> }
         </div>
         @if (s.type === 'title') {
-          <div class="ts-slide-title">{{ s.question }}<small>{{ deck().subject }}</small></div>
+          <div class="ts-slide-title"><app-slide-text [text]="s.question" /><small>{{ deck().subject }}</small></div>
         } @else {
           @if (s.type === 'points') {
-            @if (pointsView().heading) { <div class="ts-slide-q ts-points-heading">{{ pointsView().heading }}</div> }
+            @if (pointsView().heading) { <div class="ts-slide-q ts-points-heading"><app-slide-text [text]="pointsView().heading" /></div> }
             <div class="ts-slide-body">
               <ul class="ts-slide-points">
-                @for (p of pointsView().points; track $index) { <li><i></i><span>{{ p }}</span></li> }
+                @for (p of pointsView().points; track $index) { <li><i></i><span><app-slide-text [text]="p" /></span></li> }
               </ul>
               @if (s.image) { <img class="ts-slide-img" [src]="s.image" alt="" /> }
             </div>
           } @else {
-            @if (s.type !== 'blank') { <div class="ts-slide-q" [class.big]="s.space === 'small' && !s.image">{{ s.question }}</div> }
+            @if (s.type !== 'blank') { <div class="ts-slide-q" [class.big]="s.space === 'small' && !s.image"><app-slide-text [text]="s.question" /></div> }
             @if (s.options?.length) {
               <div class="ts-slide-options">
-                @for (o of s.options!; track $index; let k = $index) { <span>({{ letter(k) }}) {{ o }}</span> }
+                @for (o of s.options!; track $index; let k = $index) { <span>({{ letter(k) }}) <app-slide-text [text]="o" /></span> }
               </div>
             }
             @if (s.image) {
               <div class="ts-slide-body" [class.wide-img]="!showAnswer()">
                 <img class="ts-slide-img" [src]="s.image" alt="" />
                 @if (showAnswer()) {
-                  <div class="ts-slide-answer">@for (l of answerLines(); track $index) { <p [class.pt]="l.point">{{ l.text }}</p> }</div>
+                  <div class="ts-slide-answer">@for (l of answerLines(); track $index) { <p [class.pt]="l.point"><app-slide-text [text]="l.text" /></p> }</div>
                 } @else {
                   <div class="ts-slide-work"><span>{{ workLabel() }}</span></div>
                 }
               </div>
             } @else if (showAnswer()) {
-              <div class="ts-slide-answer">@for (l of answerLines(); track $index) { <p [class.pt]="l.point">{{ l.text }}</p> }</div>
+              <div class="ts-slide-answer">@for (l of answerLines(); track $index) { <p [class.pt]="l.point"><app-slide-text [text]="l.text" /></p> }</div>
             } @else {
               <div class="ts-slide-work"><span>{{ workLabel() }}</span></div>
             }

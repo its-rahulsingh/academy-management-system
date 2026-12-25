@@ -95,9 +95,12 @@ public sealed class NotesAi
           banners, logos or watermarks. If two figures sit side by side and the slide needs both, box both. Leave
           "figure" out when there is no such figure or the notes are typed text.
         - Write maths and science with Unicode, not LaTeX: x², v₀, H₂SO₄, √2, π, Δ, θ, →, ⇌, ≤, ×, ÷, ½.
+          For a subscript with no Unicode character write an underscore: F_y, v_av, r_f (shown as a real subscript).
         - Be exact. Re-check every formula, unit conversion and calculation before writing it (for example 60 rpm =
           1 rps). If the notes contain a mistake, write the correct version without comment. When a statement holds
           only under a condition, state the condition.
+        - Every answer is complete: a numerical's answer shows the working and ends with the final result and its unit
+          (never stop after "Given:"); a question with two parts answers both.
         - Write only slide content. Never mention the notes, the book, the source, the scan or yourself ("as printed
           in the book", "the notes also give", "assuming…") in any field.
         - Drop the source's own numbering: do not refer to its equation, figure, table or page numbers ("eq. (1.14)",

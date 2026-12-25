@@ -1,4 +1,4 @@
-import { SlideDeck, TeachingSlide, academyLine, pointsSlide, slideLabel, templateOf, textOnAccent } from './teaching-model';
+import { SlideDeck, TeachingSlide, academyLine, pointsSlide, slideLabel, templateOf, textOnAccent, textParts } from './teaching-model';
 
 /** Slide size in inches (PowerPoint's 16:9 "widescreen"). */
 const W = 13.333;
@@ -19,20 +19,63 @@ const BOTTOM = H - 0.55;
 
 type Run = { text: string; options?: Record<string, unknown> };
 
-/** Splits text into runs so science symbols use {@link MATH_FONT}; other options apply to every run. */
+/**
+ * Paragraph settings. pptxgenjs starts a new paragraph at every run that has a bullet, so these go on the first run of
+ * a line only; otherwise "(t₂ − t₁)" would be split into a bullet per symbol.
+ */
+const PARAGRAPH_KEYS = ['bullet', 'align', 'indentLevel', 'paraSpaceBefore', 'paraSpaceAfter', 'lineSpacing', 'lineSpacingMultiple'];
+
+/** Splits one line into runs so science symbols use {@link MATH_FONT}; paragraph options go on the first run only. */
 export function mathRuns(text: string, options: Record<string, unknown> = {}): Run[] {
-  const chars = Array.from(text);
-  const math = chars.map(ch => MATH_CHAR.test(ch));
-  chars.forEach((ch, i) => { if (COMBINING.test(ch) && i > 0) math[i - 1] = true; });
+  const character = Object.fromEntries(Object.entries(options).filter(([k]) => !PARAGRAPH_KEYS.includes(k)));
   const runs: Run[] = [];
-  let start = 0;
-  for (let i = 1; i <= chars.length; i++) {
-    if (i === chars.length || math[i] !== math[start]) {
-      runs.push({ text: chars.slice(start, i).join(''), options: { ...options, ...(math[start] ? { fontFace: MATH_FONT } : {}) } });
-      start = i;
+  for (const part of textParts(text)) {
+    const chars = Array.from(part.text);
+    const math = chars.map(ch => MATH_CHAR.test(ch));
+    chars.forEach((ch, i) => { if (COMBINING.test(ch) && i > 0) math[i - 1] = true; });
+    let start = 0;
+    for (let i = 1; i <= chars.length; i++) {
+      if (i === chars.length || math[i] !== math[start]) {
+        const base = runs.length ? character : options;
+        runs.push({
+          text: chars.slice(start, i).join(''),
+          options: { ...base, ...(math[start] ? { fontFace: MATH_FONT } : {}), ...(part.sub ? { subscript: true } : {}) },
+        });
+        start = i;
+      }
     }
   }
   return runs.length ? runs : [{ text: '', options }];
+}
+
+/**
+ * pptxgenjs writes paragraph settings again before every later run of a paragraph, which is not valid PowerPoint XML
+ * (a paragraph may have one, first). Keeps the first and drops the rest, in every slide.
+ */
+export function oneParagraphSetting(xml: string): string {
+  return xml.replace(/<a:p>([\s\S]*?)<\/a:p>/g, (_, body: string) => {
+    const lead = /^<a:pPr\b[^>]*?(?:\/>|>[\s\S]*?<\/a:pPr>)/.exec(body)?.[0] ?? '';
+    const rest = body.slice(lead.length).replace(/<a:pPr\b[^>]*?(?:\/>|>[\s\S]*?<\/a:pPr>)/g, '');
+    return `<a:p>${lead}${rest}</a:p>`;
+  });
+}
+
+/** Saves the deck, with each slide's paragraphs cleaned by {@link oneParagraphSetting}. */
+async function download(pptx: { write(o: { outputType: 'arraybuffer' }): Promise<unknown> }, fileName: string): Promise<void> {
+  const { default: JSZip } = await import('jszip');
+  const zip = await JSZip.loadAsync(await pptx.write({ outputType: 'arraybuffer' }) as ArrayBuffer);
+  for (const name of Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n))) {
+    zip.file(name, oneParagraphSetting(await zip.file(name)!.async('string')));
+  }
+  const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', compression: 'DEFLATE' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 /** Lines of text as paragraphs, each with its own options (a bullet, say), with symbols in the math font. */
@@ -253,5 +296,5 @@ export async function downloadPptx(deck: SlideDeck, academy: PptxAcademy): Promi
   }
 
   const safe = deck.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'presentation';
-  await pptx.writeFile({ fileName: `${safe}.pptx` });
+  await download(pptx as never, `${safe}.pptx`);
 }
